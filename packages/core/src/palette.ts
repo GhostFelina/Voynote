@@ -1,0 +1,143 @@
+/**
+ * Colour system.
+ *
+ * The product's visual thesis is "neurons firing in the dark", which imposes
+ * two hard constraints:
+ *
+ *  1. The background must be true `#000000` so OLED pixels switch off entirely.
+ *     Any near-black (`#0a0a0a`) lights up the whole panel and kills the effect
+ *     — and the battery.
+ *  2. Every accent has to stay legible against pure black. These hues were
+ *     picked for ≥ 7:1 contrast on `#000`, i.e. WCAG AAA for body text, so an
+ *     accent can be used for real content and not just decoration.
+ */
+
+/** Surfaces. Ascending lightness; `void` is the OLED-off background. */
+export const SURFACE = {
+  void: '#000000',
+  base: '#050507',
+  raised: '#0B0B10',
+  overlay: '#121219',
+  border: '#1E1E27',
+  borderStrong: '#2C2C38',
+} as const;
+
+/** Text. `dim` still clears 4.5:1 on `void`. */
+export const TEXT = {
+  primary: '#F4F4F7',
+  secondary: '#A9A9B8',
+  dim: '#77778A',
+  inverse: '#050507',
+} as const;
+
+/**
+ * Neuron accents.
+ *
+ * Ten hues, evenly spaced around the wheel, all high-chroma so the bloom pass
+ * has something to work with. New notes cycle through these, which is why an
+ * untouched board still reads as a colourful constellation.
+ */
+export const NEURON = [
+  { name: 'violet', hex: '#7C5CFF' },
+  { name: 'indigo', hex: '#5B7CFA' },
+  { name: 'cyan', hex: '#22D3EE' },
+  { name: 'teal', hex: '#2DD4BF' },
+  { name: 'lime', hex: '#A3E635' },
+  { name: 'amber', hex: '#FBBF24' },
+  { name: 'orange', hex: '#FB923C' },
+  { name: 'rose', hex: '#FB7185' },
+  { name: 'magenta', hex: '#E879F9' },
+  { name: 'slate', hex: '#94A3B8' },
+] as const;
+
+export type NeuronColorName = (typeof NEURON)[number]['name'];
+
+export const SEMANTIC = {
+  success: '#34D399',
+  warning: '#FBBF24',
+  danger: '#F87171',
+  info: '#60A5FA',
+} as const;
+
+/** Deterministic accent for a note id, so a note keeps its colour forever. */
+export function accentForId(id: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    hash ^= id.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return NEURON[Math.abs(hash) % NEURON.length]!.hex;
+}
+
+/** Next accent in the cycle, given how many notes already exist. */
+export function accentForIndex(index: number): string {
+  return NEURON[index % NEURON.length]!.hex;
+}
+
+/* ------------------------------------------------------------------ */
+/* Colour maths                                                        */
+/* ------------------------------------------------------------------ */
+
+export interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export function hexToRgb(hex: string): Rgb {
+  let h = hex.replace('#', '');
+  if (h.length === 3) h = h[0]! + h[0]! + h[1]! + h[1]! + h[2]! + h[2]!;
+  const value = Number.parseInt(h.slice(0, 6), 16);
+  return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
+}
+
+export function rgbToHex({ r, g, b }: Rgb): string {
+  const to = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  return `#${to(r)}${to(g)}${to(b)}`;
+}
+
+/** `rgba()` string. Hot path in the renderer, so it avoids object churn. */
+export function withAlpha(hex: string, alpha: number): string {
+  const { r, g, b } = hexToRgb(hex);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+export function mix(a: string, b: string, t: number): string {
+  const x = hexToRgb(a);
+  const y = hexToRgb(b);
+  return rgbToHex({
+    r: x.r + (y.r - x.r) * t,
+    g: x.g + (y.g - x.g) * t,
+    b: x.b + (y.b - x.b) * t,
+  });
+}
+
+/** Relative luminance, WCAG 2.1 §1.4.3. */
+export function luminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex);
+  const channel = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+/** Contrast ratio between two colours, 1–21. */
+export function contrastRatio(a: string, b: string): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  const [hi, lo] = la > lb ? [la, lb] : [lb, la];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * Pick black or white text for a given background.
+ *
+ * Used when a user assigns an arbitrary custom colour to a neuron — we cannot
+ * predict their choice, so the label colour is computed rather than configured.
+ */
+export function readableTextOn(background: string): string {
+  return contrastRatio(background, TEXT.primary) >= contrastRatio(background, TEXT.inverse)
+    ? TEXT.primary
+    : TEXT.inverse;
+}

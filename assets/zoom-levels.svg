@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-label="The same board at three zoom levels">
+  <title>Voynote — one board, three zoom levels</title>
+  <desc>Left: labelled galaxies. Middle: individual neurons and the synapses between them. Right: a single readable note.</desc>
+
+  <defs>
+    <radialGradient id="z-halo-a" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7C5CFF" stop-opacity="0.4"/>
+      <stop offset="40%" stop-color="#7C5CFF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#7C5CFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="z-halo-b" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.34"/>
+      <stop offset="40%" stop-color="#22D3EE" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="z-halo-c" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E879F9" stop-opacity="0.32"/>
+      <stop offset="40%" stop-color="#E879F9" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#E879F9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="z-core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="z-neuron" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="14%" stop-color="#A98CFF" stop-opacity="0.7"/>
+      <stop offset="45%" stop-color="#7C5CFF" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#7C5CFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="z-note" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#141024"/>
+      <stop offset="100%" stop-color="#0A0812"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="380" fill="#000000"/>
+
+  <!-- ============================================================ -->
+  <!-- Panel 1 — below 12%: galaxies                                -->
+  <!-- ============================================================ -->
+  <g>
+    <rect x="20" y="20" width="368" height="300" rx="16" fill="#050507" stroke="#1E1E27"/>
+    <clipPath id="clip-a"><rect x="20" y="20" width="368" height="300" rx="16"/></clipPath>
+    <g clip-path="url(#clip-a)">
+      <ellipse cx="140" cy="140" rx="86" ry="70" fill="url(#z-halo-a)"/>
+      <g fill="#C4B5FD">
+        <circle cx="176" cy="116" r="1.3" opacity="0.7"/><circle cx="192" cy="146" r="1.1" opacity="0.6"/>
+        <circle cx="176" cy="176" r="1.2" opacity="0.55"/><circle cx="112" cy="172" r="1.3" opacity="0.6"/>
+        <circle cx="96" cy="140" r="1.1" opacity="0.5"/><circle cx="114" cy="110" r="1.4" opacity="0.65"/>
+        <circle cx="152" cy="104" r="1.6" opacity="0.78"/><circle cx="128" cy="164" r="1.4" opacity="0.62"/>
+      </g>
+      <circle cx="140" cy="140" r="17" fill="url(#z-core)"/>
+      <circle cx="140" cy="140" r="2.6" fill="#FFFFFF"/>
+
+      <ellipse cx="278" cy="232" rx="66" ry="54" fill="url(#z-halo-b)"/>
+      <g fill="#A5F3FC">
+        <circle cx="306" cy="212" r="1.2" opacity="0.65"/><circle cx="318" cy="238" r="1" opacity="0.55"/>
+        <circle cx="300" cy="260" r="1.1" opacity="0.5"/><circle cx="252" cy="256" r="1.2" opacity="0.55"/>
+        <circle cx="242" cy="228" r="1" opacity="0.5"/><circle cx="262" cy="206" r="1.3" opacity="0.62"/>
+      </g>
+      <circle cx="278" cy="232" r="13" fill="url(#z-core)"/>
+      <circle cx="278" cy="232" r="2.2" fill="#FFFFFF"/>
+
+      <path d="M140 140 C 200 170, 240 200, 278 232" fill="none" stroke="#7C5CFF" stroke-opacity="0.28" stroke-width="1.6"/>
+      <circle cx="214" cy="188" r="2.2" fill="#FFFFFF" opacity="0.9"/>
+      <circle cx="204" cy="180" r="1.6" fill="#7C5CFF" opacity="0.55"/>
+
+      <text x="140" y="52" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600" fill="#C4B5FD">🌌  Method</text>
+      <text x="278" y="308" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600" fill="#A5F3FC">🪐  Engineering</text>
+    </g>
+    <text x="204" y="352" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600" fill="#F4F4F7">Below 12%</text>
+    <text x="204" y="370" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#77778A">Galaxies, with axons firing between them</text>
+  </g>
+
+  <!-- ============================================================ -->
+  <!-- Panel 2 — 12–42%: neurons                                    -->
+  <!-- ============================================================ -->
+  <g>
+    <rect x="416" y="20" width="368" height="300" rx="16" fill="#050507" stroke="#1E1E27"/>
+    <clipPath id="clip-b"><rect x="416" y="20" width="368" height="300" rx="16"/></clipPath>
+    <g clip-path="url(#clip-b)">
+      <!-- Synapses first, so the neurons sit on top of them. -->
+      <g fill="none" stroke-linecap="round">
+        <path d="M600 100 L 520 168" stroke="#7C5CFF" stroke-opacity="0.34" stroke-width="1.4"/>
+        <path d="M600 100 L 692 148" stroke="#7C5CFF" stroke-opacity="0.34" stroke-width="1.4"/>
+        <path d="M600 100 L 604 196" stroke="#7C5CFF" stroke-opacity="0.28" stroke-width="1.2"/>
+        <path d="M520 168 L 548 254" stroke="#22D3EE" stroke-opacity="0.3" stroke-width="1.2"/>
+        <path d="M692 148 L 704 244" stroke="#E879F9" stroke-opacity="0.3" stroke-width="1.2"/>
+        <path d="M604 196 L 548 254" stroke="#7C5CFF" stroke-opacity="0.22" stroke-width="1"/>
+        <path d="M604 196 L 704 244" stroke="#7C5CFF" stroke-opacity="0.22" stroke-width="1"/>
+        <path d="M548 254 L 620 286" stroke="#2DD4BF" stroke-opacity="0.26" stroke-width="1"/>
+        <path d="M704 244 L 620 286" stroke="#2DD4BF" stroke-opacity="0.26" stroke-width="1"/>
+      </g>
+
+      <!-- A synapse mid-fire, with its jagged arc. -->
+      <path d="M600 100 L 638 118 L 652 112 L 676 138 L 692 148" fill="none" stroke="#7C5CFF" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/>
+      <path d="M600 100 L 638 118 L 652 112 L 676 138 L 692 148" fill="none" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="1.2" stroke-linecap="round"/>
+
+      <!-- Neurons. The hub is larger and brighter, as in the product. -->
+      <g>
+        <circle cx="600" cy="100" r="30" fill="url(#z-neuron)"/>
+        <circle cx="600" cy="100" r="3.4" fill="#FFFFFF"/>
+      </g>
+      <g>
+        <circle cx="520" cy="168" r="20" fill="url(#z-neuron)"/>
+        <circle cx="520" cy="168" r="2.4" fill="#FFFFFF"/>
+      </g>
+      <g>
+        <circle cx="692" cy="148" r="22" fill="url(#z-halo-c)"/>
+        <circle cx="692" cy="148" r="2.6" fill="#FFFFFF"/>
+      </g>
+      <g>
+        <circle cx="604" cy="196" r="17" fill="url(#z-neuron)"/>
+        <circle cx="604" cy="196" r="2.1" fill="#FFFFFF"/>
+      </g>
+      <g>
+        <circle cx="548" cy="254" r="18" fill="url(#z-halo-b)"/>
+        <circle cx="548" cy="254" r="2.2" fill="#FFFFFF"/>
+      </g>
+      <g>
+        <circle cx="704" cy="244" r="16" fill="url(#z-halo-c)"/>
+        <circle cx="704" cy="244" r="2" fill="#FFFFFF"/>
+      </g>
+      <g>
+        <circle cx="620" cy="286" r="14" fill="url(#z-halo-b)"/>
+        <circle cx="620" cy="286" r="1.8" fill="#FFFFFF"/>
+      </g>
+
+      <!-- A travelling signal with its comet tail. -->
+      <circle cx="566" cy="216" r="1.4" fill="#22D3EE" opacity="0.4"/>
+      <circle cx="558" cy="228" r="1.9" fill="#22D3EE" opacity="0.65"/>
+      <circle cx="552" cy="242" r="2.3" fill="#FFFFFF"/>
+    </g>
+    <text x="600" y="352" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600" fill="#F4F4F7">12% – 42%</text>
+    <text x="600" y="370" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#77778A">Neurons and the synapses you drew</text>
+  </g>
+
+  <!-- ============================================================ -->
+  <!-- Panel 3 — above 42%: a readable note                          -->
+  <!-- ============================================================ -->
+  <g>
+    <rect x="812" y="20" width="368" height="300" rx="16" fill="#050507" stroke="#1E1E27"/>
+    <clipPath id="clip-c"><rect x="812" y="20" width="368" height="300" rx="16"/></clipPath>
+    <g clip-path="url(#clip-c)">
+      <circle cx="996" cy="150" r="150" fill="url(#z-halo-a)"/>
+
+      <!-- Incoming connection, labelled — the relationship carries meaning. -->
+      <path d="M840 74 C 890 88, 910 96, 926 104" fill="none" stroke="#7C5CFF" stroke-opacity="0.5" stroke-width="1.6"/>
+      <path d="M918 100 L 928 105 L 918 110 Z" fill="#7C5CFF" opacity="0.8"/>
+      <rect x="846" y="60" width="62" height="20" rx="10" fill="#050507" opacity="0.9"/>
+      <text x="877" y="74" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.5" fill="#A98CFF">leads to</text>
+
+      <!-- The note itself. -->
+      <rect x="928" y="88" width="212" height="126" rx="22" fill="url(#z-note)" stroke="#7C5CFF" stroke-opacity="0.55" stroke-width="1.4"/>
+      <text x="950" y="118" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14.5" font-weight="600" fill="#F4F4F7">Links carry the meaning</text>
+      <text x="950" y="142" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#A9A9B8">The value is not in the notes.</text>
+      <text x="950" y="159" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#A9A9B8">It is in what connects them, and</text>
+      <text x="950" y="176" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#A9A9B8">in what they turn out to imply.</text>
+
+      <rect x="950" y="188" width="42" height="17" rx="8.5" fill="#7C5CFF" fill-opacity="0.14" stroke="#7C5CFF" stroke-opacity="0.3"/>
+      <text x="971" y="200" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" fill="#A98CFF">core</text>
+
+      <!-- Outgoing connections. -->
+      <path d="M1034 214 C 1030 244, 1010 262, 986 274" fill="none" stroke="#22D3EE" stroke-opacity="0.42" stroke-width="1.4"/>
+      <path d="M1034 214 C 1046 246, 1074 264, 1100 274" fill="none" stroke="#E879F9" stroke-opacity="0.42" stroke-width="1.4" stroke-dasharray="5 4"/>
+
+      <circle cx="972" cy="280" r="16" fill="url(#z-halo-b)"/>
+      <circle cx="972" cy="280" r="2" fill="#FFFFFF"/>
+      <circle cx="1112" cy="280" r="16" fill="url(#z-halo-c)"/>
+      <circle cx="1112" cy="280" r="2" fill="#FFFFFF"/>
+    </g>
+    <text x="996" y="352" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600" fill="#F4F4F7">Above 42%</text>
+    <text x="996" y="370" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#77778A">Where you actually write</text>
+  </g>
+</svg>

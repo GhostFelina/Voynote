@@ -1,0 +1,13 @@
+node_modules
+.next
+.turbo
+dist
+build
+out
+coverage
+.vercel
+.expo
+package-lock.json
+*.min.js
+*.min.css
+supabase/migrations/*.sql

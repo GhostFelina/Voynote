@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" role="img" aria-label="The Voynote galaxy view">
+  <title>Voynote — the galaxy view</title>
+  <desc>A dark canvas showing five labelled galaxies of notes, with signals firing along the axons between them.</desc>
+
+  <defs>
+    <radialGradient id="g-method" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7C5CFF" stop-opacity="0.42"/>
+      <stop offset="38%" stop-color="#7C5CFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#7C5CFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g-writing" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E879F9" stop-opacity="0.38"/>
+      <stop offset="38%" stop-color="#E879F9" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#E879F9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g-eng" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.38"/>
+      <stop offset="38%" stop-color="#22D3EE" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g-learn" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.34"/>
+      <stop offset="38%" stop-color="#FBBF24" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#FBBF24" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g-read" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.34"/>
+      <stop offset="38%" stop-color="#2DD4BF" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="30%" stop-color="#FFFFFF" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="axon-a" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7C5CFF" stop-opacity="0.5"/>
+      <stop offset="50%" stop-color="#7C5CFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#E879F9" stop-opacity="0.5"/>
+    </linearGradient>
+    <linearGradient id="axon-b" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.5"/>
+      <stop offset="50%" stop-color="#22D3EE" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#7C5CFF" stop-opacity="0.5"/>
+    </linearGradient>
+    <linearGradient id="axon-c" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#FBBF24" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0.45"/>
+    </linearGradient>
+
+    <!-- Reused for every galaxy's arm scatter. -->
+    <g id="arm-dust">
+      <circle r="1.5" fill="#FFFFFF" opacity="0.55"/>
+    </g>
+  </defs>
+
+  <!-- True black, the way the product actually renders on OLED. -->
+  <rect width="1200" height="560" fill="#000000"/>
+
+  <!-- Distant field: the notes that belong to no galaxy. -->
+  <g fill="#FFFFFF">
+    <circle cx="72" cy="88" r="0.9" opacity="0.4"/>
+    <circle cx="163" cy="470" r="1.1" opacity="0.35"/>
+    <circle cx="291" cy="66" r="0.8" opacity="0.3"/>
+    <circle cx="418" cy="512" r="1" opacity="0.32"/>
+    <circle cx="556" cy="42" r="0.9" opacity="0.28"/>
+    <circle cx="705" cy="524" r="1.2" opacity="0.35"/>
+    <circle cx="852" cy="58" r="0.8" opacity="0.3"/>
+    <circle cx="978" cy="486" r="1" opacity="0.33"/>
+    <circle cx="1122" cy="120" r="1.1" opacity="0.36"/>
+    <circle cx="1158" cy="392" r="0.9" opacity="0.3"/>
+    <circle cx="45" cy="286" r="1" opacity="0.28"/>
+    <circle cx="612" cy="288" r="0.8" opacity="0.22"/>
+  </g>
+  <g fill="#FFC978">
+    <circle cx="228" cy="196" r="1.3" opacity="0.5"/>
+    <circle cx="1064" cy="248" r="1.1" opacity="0.45"/>
+  </g>
+  <g fill="#FF9E52">
+    <circle cx="392" cy="404" r="1.2" opacity="0.42"/>
+    <circle cx="890" cy="150" r="1" opacity="0.4"/>
+  </g>
+
+  <!-- ============================================================ -->
+  <!-- Axons between galaxies, with a signal in transit on each.     -->
+  <!-- ============================================================ -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M300 250 C 430 190, 530 180, 640 168" stroke="url(#axon-a)" stroke-width="2.4"/>
+    <path d="M300 250 C 400 320, 480 360, 560 396" stroke="url(#axon-b)" stroke-width="2"/>
+    <path d="M640 168 C 780 180, 850 240, 926 296" stroke="url(#axon-c)" stroke-width="1.8"/>
+    <path d="M560 396 C 700 420, 810 380, 926 296" stroke="url(#axon-c)" stroke-width="1.6"/>
+    <path d="M300 250 C 220 350, 200 420, 196 452" stroke="url(#axon-b)" stroke-width="1.5"/>
+  </g>
+
+  <!-- Signals: a white head with a coloured comet tail behind it. -->
+  <g>
+    <circle cx="470" cy="185" r="1.6" fill="#7C5CFF" opacity="0.35"/>
+    <circle cx="482" cy="183" r="2" fill="#7C5CFF" opacity="0.55"/>
+    <circle cx="494" cy="181" r="2.6" fill="#A98CFF" opacity="0.8"/>
+    <circle cx="504" cy="180" r="2.4" fill="#FFFFFF"/>
+  </g>
+  <g>
+    <circle cx="420" cy="338" r="1.5" fill="#22D3EE" opacity="0.35"/>
+    <circle cx="432" cy="345" r="2" fill="#22D3EE" opacity="0.6"/>
+    <circle cx="444" cy="352" r="2.4" fill="#FFFFFF"/>
+  </g>
+  <g>
+    <circle cx="800" cy="222" r="1.4" fill="#FBBF24" opacity="0.4"/>
+    <circle cx="812" cy="230" r="1.9" fill="#FBBF24" opacity="0.65"/>
+    <circle cx="824" cy="239" r="2.3" fill="#FFFFFF"/>
+  </g>
+
+  <!-- ============================================================ -->
+  <!-- Galaxies                                                      -->
+  <!-- ============================================================ -->
+
+  <!-- Method — the largest, at the centre of gravity -->
+  <g>
+    <ellipse cx="300" cy="250" rx="168" ry="138" fill="url(#g-method)"/>
+    <g stroke="none" fill="#C4B5FD">
+      <circle cx="352" cy="212" r="1.6" opacity="0.75"/><circle cx="386" cy="238" r="1.3" opacity="0.6"/>
+      <circle cx="404" cy="272" r="1.2" opacity="0.5"/><circle cx="398" cy="308" r="1.4" opacity="0.55"/>
+      <circle cx="366" cy="330" r="1.2" opacity="0.5"/><circle cx="248" cy="288" r="1.6" opacity="0.7"/>
+      <circle cx="214" cy="262" r="1.3" opacity="0.6"/><circle cx="196" cy="228" r="1.2" opacity="0.5"/>
+      <circle cx="206" cy="194" r="1.4" opacity="0.55"/><circle cx="240" cy="176" r="1.2" opacity="0.5"/>
+      <circle cx="330" cy="196" r="2" opacity="0.85"/><circle cx="272" cy="306" r="1.9" opacity="0.8"/>
+      <circle cx="322" cy="286" r="1.5" opacity="0.65"/><circle cx="278" cy="216" r="1.7" opacity="0.7"/>
+    </g>
+    <g fill="#FFE7A8">
+      <circle cx="342" cy="258" r="1.8" opacity="0.8"/>
+      <circle cx="258" cy="240" r="1.5" opacity="0.7"/>
+    </g>
+    <circle cx="300" cy="250" r="30" fill="url(#core)"/>
+    <circle cx="300" cy="250" r="4" fill="#FFFFFF"/>
+    <ellipse cx="300" cy="250" rx="168" ry="138" fill="none" stroke="#7C5CFF" stroke-opacity="0.16"/>
+    <text x="300" y="96" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="18" font-weight="600" fill="#C4B5FD">🌌  Method</text>
+    <text x="300" y="116" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#77778A">16 neurons</text>
+  </g>
+
+  <!-- Writing -->
+  <g>
+    <ellipse cx="640" cy="168" rx="112" ry="92" fill="url(#g-writing)"/>
+    <g fill="#F5C2FF">
+      <circle cx="678" cy="140" r="1.4" opacity="0.7"/><circle cx="702" cy="164" r="1.2" opacity="0.6"/>
+      <circle cx="694" cy="196" r="1.3" opacity="0.55"/><circle cx="662" cy="212" r="1.1" opacity="0.5"/>
+      <circle cx="600" cy="192" r="1.5" opacity="0.65"/><circle cx="582" cy="160" r="1.2" opacity="0.55"/>
+      <circle cx="600" cy="132" r="1.3" opacity="0.6"/><circle cx="654" cy="126" r="1.8" opacity="0.8"/>
+      <circle cx="622" cy="184" r="1.6" opacity="0.7"/>
+    </g>
+    <circle cx="640" cy="168" r="22" fill="url(#core)"/>
+    <circle cx="640" cy="168" r="3.2" fill="#FFFFFF"/>
+    <ellipse cx="640" cy="168" rx="112" ry="92" fill="none" stroke="#E879F9" stroke-opacity="0.14"/>
+    <text x="640" y="52" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="600" fill="#F5C2FF">✦  Writing</text>
+  </g>
+
+  <!-- Engineering -->
+  <g>
+    <ellipse cx="926" cy="296" rx="126" ry="104" fill="url(#g-eng)"/>
+    <g fill="#A5F3FC">
+      <circle cx="972" cy="262" r="1.5" opacity="0.72"/><circle cx="1000" cy="292" r="1.2" opacity="0.6"/>
+      <circle cx="990" cy="330" r="1.3" opacity="0.55"/><circle cx="952" cy="352" r="1.2" opacity="0.5"/>
+      <circle cx="878" cy="326" r="1.6" opacity="0.68"/><circle cx="858" cy="290" r="1.3" opacity="0.58"/>
+      <circle cx="876" cy="256" r="1.4" opacity="0.6"/><circle cx="940" cy="246" r="2" opacity="0.85"/>
+      <circle cx="902" cy="316" r="1.7" opacity="0.72"/><circle cx="954" cy="314" r="1.4" opacity="0.6"/>
+    </g>
+    <g fill="#FF9E52">
+      <circle cx="908" cy="272" r="1.7" opacity="0.75"/>
+    </g>
+    <circle cx="926" cy="296" r="24" fill="url(#core)"/>
+    <circle cx="926" cy="296" r="3.4" fill="#FFFFFF"/>
+    <ellipse cx="926" cy="296" rx="126" ry="104" fill="none" stroke="#22D3EE" stroke-opacity="0.14"/>
+    <text x="926" y="172" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="600" fill="#A5F3FC">🪐  Engineering</text>
+  </g>
+
+  <!-- Learning -->
+  <g>
+    <ellipse cx="560" cy="396" rx="98" ry="80" fill="url(#g-learn)"/>
+    <g fill="#FDE68A">
+      <circle cx="596" cy="368" r="1.4" opacity="0.7"/><circle cx="616" cy="396" r="1.2" opacity="0.6"/>
+      <circle cx="602" cy="428" r="1.2" opacity="0.55"/><circle cx="528" cy="424" r="1.4" opacity="0.6"/>
+      <circle cx="508" cy="392" r="1.3" opacity="0.58"/><circle cx="526" cy="364" r="1.2" opacity="0.55"/>
+      <circle cx="574" cy="356" r="1.7" opacity="0.78"/><circle cx="548" cy="410" r="1.5" opacity="0.65"/>
+    </g>
+    <circle cx="560" cy="396" r="19" fill="url(#core)"/>
+    <circle cx="560" cy="396" r="3" fill="#FFFFFF"/>
+    <ellipse cx="560" cy="396" rx="98" ry="80" fill="none" stroke="#FBBF24" stroke-opacity="0.13"/>
+    <text x="560" y="500" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="600" fill="#FDE68A">☄️  Learning</text>
+  </g>
+
+  <!-- Reading -->
+  <g>
+    <ellipse cx="196" cy="452" rx="84" ry="68" fill="url(#g-read)"/>
+    <g fill="#99F6E4">
+      <circle cx="228" cy="428" r="1.3" opacity="0.65"/><circle cx="244" cy="454" r="1.1" opacity="0.55"/>
+      <circle cx="228" cy="480" r="1.2" opacity="0.5"/><circle cx="166" cy="478" r="1.3" opacity="0.55"/>
+      <circle cx="150" cy="450" r="1.2" opacity="0.52"/><circle cx="168" cy="424" r="1.4" opacity="0.6"/>
+      <circle cx="206" cy="418" r="1.6" opacity="0.72"/>
+    </g>
+    <circle cx="196" cy="452" r="16" fill="url(#core)"/>
+    <circle cx="196" cy="452" r="2.6" fill="#FFFFFF"/>
+    <ellipse cx="196" cy="452" rx="84" ry="68" fill="none" stroke="#2DD4BF" stroke-opacity="0.13"/>
+    <text x="196" y="536" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="600" fill="#99F6E4">🌠  Reading</text>
+  </g>
+
+  <!-- Zoom readout, mirroring the real toolbar. -->
+  <g opacity="0.55">
+    <rect x="1044" y="500" width="128" height="34" rx="17" fill="#0B0B10" stroke="#1E1E27"/>
+    <text x="1108" y="522" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#A9A9B8">8%  ·  60 fps</text>
+  </g>
+</svg>

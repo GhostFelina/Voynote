@@ -1,0 +1,300 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { CanvasEngine, type EngineOptions } from '@voynote/canvas';
+import type { Edge, Galaxy, Note, Point } from '@voynote/core';
+
+/**
+ * React wrapper around `CanvasEngine`.
+ *
+ * The engine owns all mutable state and the render loop; React owns nothing
+ * that changes per frame. That separation is deliberate — routing pointer moves
+ * or node positions through `useState` would re-render the tree sixty times a
+ * second and make a smooth canvas impossible.
+ *
+ * React's only jobs here are: mount the canvas, feed data in when it changes,
+ * and surface the handful of events (selection, viewport) that the surrounding
+ * UI genuinely needs.
+ */
+
+export interface NeuralCanvasProps {
+  notes: Note[];
+  edges: Edge[];
+  galaxies?: Galaxy[];
+  options?: EngineOptions;
+  className?: string;
+  ariaLabel?: string;
+  onSelectionChange?: (ids: string[]) => void;
+  onNodeMove?: (moves: Array<{ id: string; x: number; y: number }>) => void;
+  onEdgeCreate?: (sourceId: string, targetId: string) => void;
+  onNodeOpen?: (id: string) => void;
+  onCanvasDoubleClick?: (world: Point) => void;
+  onZoomChange?: (zoom: number) => void;
+  onGalaxyChange?: (
+    moves: Array<{ noteId: string; galaxyId: string | null; x: number; y: number }>,
+  ) => void;
+  onGalaxyOpen?: (galaxyId: string) => void;
+  /** Receives the engine so a parent toolbar can drive zoom/fit. */
+  engineRef?: (engine: CanvasEngine | null) => void;
+}
+
+export function NeuralCanvas({
+  notes,
+  edges,
+  galaxies,
+  options,
+  className,
+  ariaLabel,
+  onSelectionChange,
+  onNodeMove,
+  onEdgeCreate,
+  onNodeOpen,
+  onCanvasDoubleClick,
+  onZoomChange,
+  onGalaxyChange,
+  onGalaxyOpen,
+  engineRef,
+}: NeuralCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engine = useRef<CanvasEngine | null>(null);
+  const [ready, setReady] = useState(false);
+
+  // Callbacks live in a ref so changing a handler does not tear down and
+  // rebuild the engine — which would lose the viewport and the selection.
+  const handlers = useRef({
+    onSelectionChange,
+    onNodeMove,
+    onEdgeCreate,
+    onNodeOpen,
+    onCanvasDoubleClick,
+    onZoomChange,
+    onGalaxyChange,
+    onGalaxyOpen,
+  });
+  handlers.current = {
+    onSelectionChange,
+    onNodeMove,
+    onEdgeCreate,
+    onNodeOpen,
+    onCanvasDoubleClick,
+    onZoomChange,
+    onGalaxyChange,
+    onGalaxyOpen,
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* Engine lifecycle                                                  */
+  /* ---------------------------------------------------------------- */
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const instance = new CanvasEngine(
+      canvas,
+      (size) => {
+        const surface = document.createElement('canvas');
+        surface.width = size;
+        surface.height = size;
+        return surface;
+      },
+      {
+        onSelectionChange: (ids) => handlers.current.onSelectionChange?.(ids),
+        onNodeMove: (moves) => handlers.current.onNodeMove?.(moves),
+        onEdgeCreate: (source, target) => handlers.current.onEdgeCreate?.(source, target),
+        onNodeDoubleClick: (id) => handlers.current.onNodeOpen?.(id),
+        onCanvasDoubleClick: (world) => handlers.current.onCanvasDoubleClick?.(world),
+        onViewportChange: (viewport) => handlers.current.onZoomChange?.(viewport.zoom),
+        onGalaxyChange: (moves) => handlers.current.onGalaxyChange?.(moves),
+        onGalaxyOpen: (galaxyId) => handlers.current.onGalaxyOpen?.(galaxyId),
+      },
+    );
+
+    engine.current = instance;
+    engineRef?.(instance);
+
+    const applySize = () => {
+      const rect = canvas.getBoundingClientRect();
+      instance.resize(rect.width, rect.height, window.devicePixelRatio || 1);
+    };
+
+    applySize();
+    instance.start();
+    setReady(true);
+
+    const observer = new ResizeObserver(applySize);
+    observer.observe(canvas);
+
+    // The OS setting can change while the tab is open; honour it live rather
+    // than only at mount.
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const applyMotion = () => instance.setOptions({ reduceMotion: motionQuery.matches });
+    applyMotion();
+    motionQuery.addEventListener('change', applyMotion);
+
+    return () => {
+      observer.disconnect();
+      motionQuery.removeEventListener('change', applyMotion);
+      instance.dispose();
+      engine.current = null;
+      engineRef?.(null);
+      setReady(false);
+    };
+    // Mount-only: the engine is imperative and updates through its own methods.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ---------------------------------------------------------------- */
+  /* Data & options                                                    */
+  /* ---------------------------------------------------------------- */
+
+  useEffect(() => {
+    if (!ready) return;
+    engine.current?.setData(notes, edges);
+    // Applied after the notes: a galaxy's centre and radius are measured from
+    // its members, so the members have to exist first.
+    if (galaxies) engine.current?.setGalaxies(galaxies);
+  }, [ready, notes, edges, galaxies]);
+
+  useEffect(() => {
+    if (ready && options) engine.current?.setOptions(options);
+  }, [ready, options]);
+
+  /* ---------------------------------------------------------------- */
+  /* Pointer plumbing                                                  */
+  /* ---------------------------------------------------------------- */
+
+  const toLocal = useCallback((event: { clientX: number; clientY: number }): Point => {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }, []);
+
+  const handlePointerDown = useCallback(
+    (event: React.PointerEvent<HTMLCanvasElement>) => {
+      // Capture so a drag that leaves the canvas still delivers move/up.
+      event.currentTarget.setPointerCapture(event.pointerId);
+      engine.current?.onPointerDown(toLocal(event), {
+        shift: event.shiftKey,
+        meta: event.metaKey || event.ctrlKey,
+        button: event.button,
+      });
+    },
+    [toLocal],
+  );
+
+  const handlePointerMove = useCallback(
+    (event: React.PointerEvent<HTMLCanvasElement>) => {
+      engine.current?.onPointerMove(toLocal(event));
+    },
+    [toLocal],
+  );
+
+  const handlePointerUp = useCallback(
+    (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      engine.current?.onPointerUp(toLocal(event));
+    },
+    [toLocal],
+  );
+
+  const handleDoubleClick = useCallback(
+    (event: React.MouseEvent<HTMLCanvasElement>) => {
+      engine.current?.onDoubleClick(toLocal(event));
+    },
+    [toLocal],
+  );
+
+  /**
+   * Wheel handling has to be a native non-passive listener.
+   *
+   * React attaches wheel handlers as passive, so `preventDefault()` inside one
+   * is ignored — and without it, a pinch-zoom on a trackpad zooms the whole
+   * page instead of the canvas.
+   */
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      engine.current?.onWheel(
+        { x: event.clientX - rect.left, y: event.clientY - rect.top },
+        event.deltaX,
+        event.deltaY,
+        event.deltaMode,
+        event.ctrlKey,
+      );
+    };
+
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [ready]);
+
+  /* ---------------------------------------------------------------- */
+  /* Keyboard                                                          */
+  /* ---------------------------------------------------------------- */
+
+  const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLCanvasElement>) => {
+    const instance = engine.current;
+    if (!instance) return;
+
+    const step = event.shiftKey ? 240 : 60;
+
+    switch (event.key) {
+      case 'ArrowLeft':
+        instance.viewport.panBy(step, 0);
+        break;
+      case 'ArrowRight':
+        instance.viewport.panBy(-step, 0);
+        break;
+      case 'ArrowUp':
+        instance.viewport.panBy(0, step);
+        break;
+      case 'ArrowDown':
+        instance.viewport.panBy(0, -step);
+        break;
+      case '+':
+      case '=':
+        instance.viewport.zoomBy(1.25);
+        break;
+      case '-':
+      case '_':
+        instance.viewport.zoomBy(0.8);
+        break;
+      case '0':
+        instance.fitToContent();
+        break;
+      case 'Escape':
+        instance.setSelection([]);
+        return;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    instance.invalidate();
+  }, []);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className={className}
+      // Focusable and labelled: the canvas is the application, so it has to be
+      // reachable and describable without a mouse.
+      tabIndex={0}
+      role="application"
+      aria-label={ariaLabel}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onDoubleClick={handleDoubleClick}
+      onKeyDown={handleKeyDown}
+      style={{ touchAction: 'none', cursor: 'grab' }}
+    />
+  );
+}

@@ -1,0 +1,446 @@
+@import 'tailwindcss';
+
+/**
+ * Voynote design tokens.
+ *
+ * Tailwind v4 is configured in CSS rather than a JS file. Everything declared
+ * under `@theme` becomes both a CSS custom property and a utility class, so
+ * `--color-neuron-violet` is usable as `bg-neuron-violet` with no config file
+ * to keep in sync.
+ *
+ * The palette mirrors `packages/core/src/palette.ts` — that file is the source
+ * of truth for the canvas renderer, this one for the DOM. They must stay equal;
+ * `npm run verify` does not check that, so change both together.
+ */
+@theme {
+  /* --- surfaces ------------------------------------------------------ */
+  /* True #000 so OLED pixels switch off entirely. Not a near-black. */
+  --color-void: #000000;
+  --color-base: #050507;
+  --color-raised: #0b0b10;
+  --color-overlay: #121219;
+  --color-line: #1e1e27;
+  --color-line-strong: #2c2c38;
+
+  /* --- text ---------------------------------------------------------- */
+  --color-ink: #f4f4f7;
+  --color-ink-soft: #a9a9b8;
+  --color-ink-dim: #77778a;
+  --color-ink-inverse: #050507;
+
+  /* --- neuron accents ------------------------------------------------ */
+  --color-neuron-violet: #7c5cff;
+  --color-neuron-indigo: #5b7cfa;
+  --color-neuron-cyan: #22d3ee;
+  --color-neuron-teal: #2dd4bf;
+  --color-neuron-lime: #a3e635;
+  --color-neuron-amber: #fbbf24;
+  --color-neuron-orange: #fb923c;
+  --color-neuron-rose: #fb7185;
+  --color-neuron-magenta: #e879f9;
+  --color-neuron-slate: #94a3b8;
+
+  /* --- semantic ------------------------------------------------------ */
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-danger: #f87171;
+  --color-info: #60a5fa;
+
+  /* --- type ---------------------------------------------------------- */
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    'Noto Sans', 'Noto Sans SC', 'Noto Sans JP', 'Noto Sans KR', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* --- motion -------------------------------------------------------- */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* -------------------------------------------------------------------- */
+/* Base                                                                  */
+/* -------------------------------------------------------------------- */
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    /* Stops iOS Safari inflating text in landscape, which breaks the canvas
+       overlay alignment. */
+    -webkit-text-size-adjust: 100%;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  /* Anyone who has asked their OS for less motion gets none of ours. */
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  body {
+    background-color: var(--color-void);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    /* `optimizeLegibility` triggers costly shaping on CJK; `auto` is correct
+       for a ten-language product. */
+    text-rendering: auto;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none;
+  }
+
+  /* Visible, branded focus ring — never `outline: none` without a replacement. */
+  :focus-visible {
+    outline: 2px solid var(--color-neuron-violet);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-neuron-violet) 40%, transparent);
+    color: var(--color-ink);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3a3a4a;
+    background-clip: content-box;
+  }
+}
+
+/* -------------------------------------------------------------------- */
+/* Components                                                            */
+/* -------------------------------------------------------------------- */
+
+@layer components {
+  /**
+   * Glass panel.
+   *
+   * `backdrop-filter` is expensive when it covers large areas or animates, so
+   * this is reserved for small, static chrome — toolbars and dialogs — and is
+   * never applied to anything that moves.
+   */
+  .glass {
+    background: color-mix(in oklab, var(--color-raised) 82%, transparent);
+    backdrop-filter: blur(20px) saturate(140%);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    border: 1px solid var(--color-line);
+  }
+
+  /* A hairline that fades at both ends — used to separate sections without a
+     hard rule across the full width. */
+  .hairline {
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      var(--color-line-strong) 22%,
+      var(--color-line-strong) 78%,
+      transparent
+    );
+  }
+
+  .text-gradient {
+    background: linear-gradient(
+      120deg,
+      var(--color-ink) 0%,
+      var(--color-neuron-violet) 45%,
+      var(--color-neuron-cyan) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* The primary call to action: a lit capsule with a real halo. */
+  .btn-primary {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 999px;
+    padding: 0.8rem 1.6rem;
+    font-weight: 600;
+    color: var(--color-ink);
+    background: linear-gradient(135deg, var(--color-neuron-violet), var(--color-neuron-indigo));
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, var(--color-neuron-violet) 60%, transparent),
+      0 8px 32px -8px color-mix(in oklab, var(--color-neuron-violet) 70%, transparent);
+    transition:
+      transform 200ms var(--ease-out-expo),
+      box-shadow 200ms var(--ease-out-expo);
+  }
+  .btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, var(--color-neuron-violet) 80%, transparent),
+      0 12px 44px -8px color-mix(in oklab, var(--color-neuron-violet) 85%, transparent);
+  }
+  .btn-primary:active {
+    transform: translateY(0);
+  }
+
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 999px;
+    padding: 0.8rem 1.4rem;
+    font-weight: 500;
+    color: var(--color-ink-soft);
+    border: 1px solid var(--color-line);
+    transition:
+      color 160ms ease,
+      border-color 160ms ease,
+      background-color 160ms ease;
+  }
+  .btn-ghost:hover {
+    color: var(--color-ink);
+    border-color: var(--color-line-strong);
+    background: color-mix(in oklab, var(--color-raised) 60%, transparent);
+  }
+
+  .card {
+    border-radius: 20px;
+    border: 1px solid var(--color-line);
+    background:
+      radial-gradient(120% 120% at 0% 0%, rgba(124, 92, 255, 0.06), transparent 55%),
+      var(--color-base);
+    padding: 1.6rem;
+    transition:
+      border-color 240ms ease,
+      transform 240ms var(--ease-out-expo);
+  }
+  .card:hover {
+    border-color: var(--color-line-strong);
+    transform: translateY(-2px);
+  }
+
+  /**
+   * Legal document typography.
+   *
+   * The policies are rendered from Markdown, so the styling has to be applied
+   * by element rather than by class. Optimised for actually being read: a
+   * measure around 70 characters, generous leading, and tables that stay
+   * legible on a phone by scrolling inside their own container rather than
+   * forcing the page sideways.
+   */
+  .legal-prose {
+    color: var(--color-ink-soft);
+    font-size: 15.5px;
+    line-height: 1.75;
+    max-width: 72ch;
+  }
+
+  .legal-prose h1 {
+    color: var(--color-ink);
+    font-size: clamp(1.9rem, 4vw, 2.5rem);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    margin-bottom: 1.5rem;
+  }
+
+  .legal-prose h2 {
+    color: var(--color-ink);
+    font-size: 1.3rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin-top: 3rem;
+    margin-bottom: 1rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--color-line);
+    scroll-margin-top: 6rem;
+  }
+
+  .legal-prose h3 {
+    color: var(--color-ink);
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin-top: 2rem;
+    margin-bottom: 0.6rem;
+    scroll-margin-top: 6rem;
+  }
+
+  .legal-prose p {
+    margin-bottom: 1.1rem;
+  }
+
+  .legal-prose strong {
+    color: var(--color-ink);
+    font-weight: 600;
+  }
+
+  .legal-prose a {
+    color: var(--color-neuron-violet);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+  .legal-prose a:hover {
+    color: var(--color-ink);
+  }
+
+  .legal-prose ul,
+  .legal-prose ol {
+    margin: 0 0 1.2rem 0;
+    padding-left: 1.4rem;
+  }
+  .legal-prose ul {
+    list-style: disc;
+  }
+  .legal-prose ol {
+    list-style: decimal;
+  }
+  .legal-prose li {
+    margin-bottom: 0.5rem;
+    padding-left: 0.2rem;
+  }
+  .legal-prose li::marker {
+    color: var(--color-ink-dim);
+  }
+
+  .legal-prose blockquote {
+    border-left: 2px solid var(--color-neuron-violet);
+    background: color-mix(in oklab, var(--color-neuron-violet) 7%, transparent);
+    border-radius: 0 10px 10px 0;
+    padding: 0.9rem 1.2rem;
+    margin: 1.6rem 0;
+  }
+  .legal-prose blockquote p:last-child {
+    margin-bottom: 0;
+  }
+
+  /* Tables carry the densest information in these documents, so they get the
+     most care. The wrapper is what stops a wide table from breaking the page
+     layout on a phone. */
+  .legal-prose table {
+    display: block;
+    overflow-x: auto;
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1.6rem 0;
+    font-size: 14px;
+    border: 1px solid var(--color-line);
+    border-radius: 12px;
+  }
+  .legal-prose thead {
+    background: var(--color-raised);
+  }
+  .legal-prose th {
+    color: var(--color-ink);
+    font-weight: 600;
+    text-align: start;
+    padding: 0.7rem 0.9rem;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .legal-prose td {
+    padding: 0.7rem 0.9rem;
+    border-bottom: 1px solid var(--color-line);
+    vertical-align: top;
+  }
+  .legal-prose tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .legal-prose code {
+    background: var(--color-overlay);
+    border: 1px solid var(--color-line);
+    border-radius: 5px;
+    padding: 0.12em 0.4em;
+    font-family: var(--font-mono);
+    font-size: 0.87em;
+    color: var(--color-ink);
+  }
+
+  .legal-prose pre {
+    background: var(--color-base);
+    border: 1px solid var(--color-line);
+    border-radius: 12px;
+    padding: 1rem 1.1rem;
+    overflow-x: auto;
+    margin: 1.4rem 0;
+  }
+  .legal-prose pre code {
+    background: none;
+    border: none;
+    padding: 0;
+  }
+
+  .legal-prose hr {
+    border: none;
+    height: 1px;
+    background: var(--color-line);
+    margin: 2.4rem 0;
+  }
+
+  /* Skip link — present for keyboard users, out of the way for everyone else. */
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    z-index: 999;
+  }
+  .skip-link:focus {
+    left: 1rem;
+    top: 1rem;
+    padding: 0.6rem 1rem;
+    border-radius: 8px;
+    background: var(--color-overlay);
+    border: 1px solid var(--color-line-strong);
+  }
+}
+
+/* -------------------------------------------------------------------- */
+/* Utilities                                                             */
+/* -------------------------------------------------------------------- */
+
+@layer utilities {
+  /* Fades content into the page as it scrolls in, driven by the CSS-only
+     scroll-driven animation API where supported. No JS observer needed. */
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 24%;
+    }
+  }
+
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .mask-fade-b {
+    mask-image: linear-gradient(to bottom, black 60%, transparent 100%);
+  }
+}

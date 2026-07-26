@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Voynote">
+  <title>Voynote</title>
+  <desc>A neuron with three synapses reaching out to smaller terminals.</desc>
+
+  <defs>
+    <radialGradient id="soma" cx="38%" cy="34%" r="72%">
+      <stop offset="0%" stop-color="#E9E3FF"/>
+      <stop offset="34%" stop-color="#A98CFF"/>
+      <stop offset="72%" stop-color="#7C5CFF"/>
+      <stop offset="100%" stop-color="#4C3AB8"/>
+    </radialGradient>
+
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7C5CFF" stop-opacity="0.55"/>
+      <stop offset="45%" stop-color="#7C5CFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#7C5CFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="axon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C5CFF"/>
+      <stop offset="100%" stop-color="#22D3EE"/>
+    </linearGradient>
+  </defs>
+
+  <!-- The mark is designed on pure black; on a light background the halo is
+       simply invisible, which is the intended graceful degradation. -->
+  <circle cx="64" cy="64" r="62" fill="url(#halo)"/>
+
+  <!-- Synapses. Curved rather than straight so the mark reads organic. -->
+  <g fill="none" stroke="url(#axon)" stroke-linecap="round" opacity="0.72">
+    <path d="M64 64 C 82 56, 92 42, 104 30" stroke-width="4"/>
+    <path d="M64 64 C 46 62, 34 54, 22 44" stroke-width="3.4"/>
+    <path d="M64 64 C 70 84, 74 96, 78 110" stroke-width="3"/>
+  </g>
+
+  <!-- Terminals, each a different star colour so the mark carries the palette. -->
+  <circle cx="104" cy="30" r="9" fill="#22D3EE" opacity="0.9"/>
+  <circle cx="104" cy="30" r="3.4" fill="#FFFFFF" opacity="0.85"/>
+
+  <circle cx="22" cy="44" r="7" fill="#E879F9" opacity="0.88"/>
+  <circle cx="22" cy="44" r="2.6" fill="#FFFFFF" opacity="0.8"/>
+
+  <circle cx="78" cy="110" r="6" fill="#2DD4BF" opacity="0.85"/>
+  <circle cx="78" cy="110" r="2.2" fill="#FFFFFF" opacity="0.75"/>
+
+  <!-- Soma. -->
+  <circle cx="64" cy="64" r="26" fill="url(#soma)"/>
+  <circle cx="64" cy="64" r="26" fill="none" stroke="#C4B5FD" stroke-width="1.6" opacity="0.5"/>
+
+  <!-- Specular highlight — the single detail that stops it reading as flat. -->
+  <ellipse cx="55" cy="54" rx="7.5" ry="6" fill="#FFFFFF" opacity="0.42"/>
+  <circle cx="72" cy="74" r="2.4" fill="#FFFFFF" opacity="0.16"/>
+</svg>

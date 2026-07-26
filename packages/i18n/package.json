@@ -1,0 +1,21 @@
+{
+  "name": "@voynote/i18n",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Voynote translations — 10 locales, type-safe, no missing keys.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./locales/*": "./src/locales/*.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist .turbo *.tsbuildinfo"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
+}

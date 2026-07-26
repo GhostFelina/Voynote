@@ -1,0 +1,49 @@
+{
+  "name": "voynote",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Voynote — a neural canvas for your notes. Obsidian's depth, Miro's freedom.",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "GhostFelina <kopukfad@gmail.com>",
+  "homepage": "https://github.com/GhostFelina/Voynote",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GhostFelina/Voynote.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GhostFelina/Voynote/issues"
+  },
+  "engines": {
+    "node": ">=20.11.0",
+    "npm": ">=10.0.0"
+  },
+  "packageManager": "npm@11.12.1",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev --filter=@voynote/web",
+    "dev:all": "turbo run dev",
+    "dev:mobile": "npm run start --workspace=@voynote/mobile",
+    "build": "turbo run build",
+    "build:web": "turbo run build --filter=@voynote/web",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "clean": "turbo run clean && rm -rf node_modules .turbo",
+    "i18n:check": "node scripts/i18n-check.mjs",
+    "release": "node scripts/release.mjs",
+    "backup": "bash scripts/backup.sh",
+    "verify": "npm run i18n:check && npm run typecheck && npm run lint && npm run build:web"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "prettier": "^3.9.6",
+    "prettier-plugin-tailwindcss": "^0.8.1",
+    "turbo": "^2.10.7",
+    "typescript": "^6.0.3"
+  }
+}
