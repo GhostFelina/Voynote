@@ -379,7 +379,7 @@ export class NeuralRenderer {
       // Alternate the two tints so the field has hue variation rather than
       // reading as one flat wash.
       const sprite = this.nebulaSprites[i % 2]!;
-      ctx.globalAlpha = 0.5;
+      ctx.globalAlpha = 0.85;
       ctx.drawImage(sprite as CanvasImageSource, cx - radius, cy - radius, radius * 2, radius * 2);
     }
 
@@ -397,7 +397,7 @@ export class NeuralRenderer {
       Math.max(w, h) * 0.75,
     );
     vignette.addColorStop(0, 'rgba(0,0,0,0)');
-    vignette.addColorStop(1, 'rgba(0,0,0,0.62)');
+    vignette.addColorStop(1, 'rgba(0,0,0,0.38)');
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, w, h);
 
@@ -497,31 +497,61 @@ export class NeuralRenderer {
       if (sprite) {
         ctx.globalCompositeOperation = 'lighter';
 
-        // A slow breath, out of phase per galaxy. Cortical regions do not sit
-        // at a constant brightness, and a field of perfectly steady discs
-        // reads as a diagram no matter how good the discs are. The period is
-        // derived from the id, so no two galaxies pulse together.
-        const breath =
-          opts.reduceMotion || opts.interacting
-            ? 1
-            : 0.88 +
-              0.12 *
-                Math.sin(
-                  opts.time * (0.14 + (hashString(galaxy.id) % 90) / 900) * Math.PI * 2,
-                );
+        const seed = hashString(galaxy.id);
 
-        // Brightness rises as you zoom out, so a galaxy asserts itself exactly
-        // when its members stop being legible.
-        ctx.globalAlpha = Math.min(1, (0.42 + far * 0.58) * breath * (isTarget ? 1.7 : 1));
+        // A slow breath, out of phase per galaxy. Regions do not sit at a
+        // constant brightness, and a field of perfectly steady discs reads as
+        // a diagram no matter how good the discs are.
+        const breath = opts.reduceMotion
+          ? 1
+          : 0.82 + 0.28 * Math.sin(opts.time * (0.16 + (seed % 90) / 640) + (seed % 628) / 100);
+
+        // **Rotation.** Galaxies turn. This is the single change that makes the
+        // field read as a living system rather than as wallpaper — and because
+        // the sprite is cached, spinning it is a transform on a blit and costs
+        // nothing. Direction and rate come from the id, so neighbouring
+        // galaxies turn at different speeds and some turn the other way.
+        const spin = opts.reduceMotion
+          ? 0
+          : opts.time * (0.012 + (seed % 70) / 5200) * (seed % 2 === 0 ? 1 : -1);
+
+        ctx.globalAlpha = Math.min(1, (0.9 + far * 0.55) * breath * (isTarget ? 1.6 : 1));
+
+        ctx.save();
+        ctx.translate(galaxy.x, galaxy.y);
+        ctx.rotate(galaxy.rotation + spin);
         ctx.drawImage(
           sprite as CanvasImageSource,
-          galaxy.x - galaxy.radius,
-          galaxy.y - galaxy.radius,
+          -galaxy.radius,
+          -galaxy.radius,
           galaxy.radius * 2,
           galaxy.radius * 2,
         );
+        ctx.restore();
+
+        // A separate, unrotated core flare. Keeping it out of the sprite means
+        // the nucleus stays put while the arms turn around it, which is what
+        // a galaxy actually does.
+        const flareRadius = galaxy.radius * 0.2;
+        const flare = ctx.createRadialGradient(
+          galaxy.x,
+          galaxy.y,
+          0,
+          galaxy.x,
+          galaxy.y,
+          flareRadius,
+        );
+        const core = parseColor(galaxy.color);
+        flare.addColorStop(0, `rgba(255,255,255,${0.55 * breath})`);
+        flare.addColorStop(0.25, `rgba(${core.r},${core.g},${core.b},${0.4 * breath})`);
+        flare.addColorStop(1, `rgba(${core.r},${core.g},${core.b},0)`);
         ctx.globalAlpha = 1;
-        this.stats.drawCalls++;
+        ctx.fillStyle = flare;
+        ctx.beginPath();
+        ctx.arc(galaxy.x, galaxy.y, flareRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        this.stats.drawCalls += 2;
       }
 
       // --- rim -------------------------------------------------
@@ -558,7 +588,10 @@ export class NeuralRenderer {
    * per-frame version did.
    */
   private galaxySprite(galaxy: Galaxy): Surface | null {
-    const key = `${galaxy.id}|${galaxy.color}|${galaxy.shape}|${galaxy.rotation.toFixed(2)}`;
+    // Rotation is deliberately *not* in the key: it is applied as a transform
+    // when the sprite is blitted, so a spinning galaxy reuses one cached
+    // bitmap instead of re-rendering ~340 arm points every frame.
+    const key = `${galaxy.id}|${galaxy.color}|${galaxy.shape}`;
     const cached = this.galaxyCache.get(key);
     if (cached) return cached;
 
@@ -578,9 +611,9 @@ export class NeuralRenderer {
     sctx.scale(1, 0.82);
 
     const haze = sctx.createRadialGradient(0, 0, 0, 0, 0, half);
-    haze.addColorStop(0, `rgba(${r},${g},${b},0.3)`);
-    haze.addColorStop(0.35, `rgba(${r},${g},${b},0.13)`);
-    haze.addColorStop(0.72, `rgba(${r},${g},${b},0.04)`);
+    haze.addColorStop(0, `rgba(${r},${g},${b},0.5)`);
+    haze.addColorStop(0.35, `rgba(${r},${g},${b},0.24)`);
+    haze.addColorStop(0.72, `rgba(${r},${g},${b},0.08)`);
     haze.addColorStop(1, `rgba(${r},${g},${b},0)`);
     sctx.fillStyle = haze;
     sctx.beginPath();
@@ -595,10 +628,10 @@ export class NeuralRenderer {
       const turns = 1.9;
 
       sctx.globalCompositeOperation = 'lighter';
-      sctx.fillStyle = `rgba(${r},${g},${b},0.34)`;
+      sctx.fillStyle = `rgba(${r},${g},${b},0.62)`;
 
       for (let arm = 0; arm < 2; arm++) {
-        const armOffset = arm * Math.PI + galaxy.rotation;
+        const armOffset = arm * Math.PI;
 
         for (let i = 0; i < points; i++) {
           const t = i / points;
@@ -1079,7 +1112,7 @@ export class NeuralRenderer {
     viewport: Viewport,
     opts: RenderOptions,
   ): void {
-    if (!opts.neuralActivity || opts.reduceMotion || opts.interacting) return;
+    if (!opts.neuralActivity || opts.reduceMotion) return;
 
     const zoom = viewport.zoom;
     const scale = 1 / zoom;
@@ -1087,7 +1120,7 @@ export class NeuralRenderer {
     const view = viewport.visibleRect(300);
 
     /** Hard cap on filaments per frame, so cost does not track board size. */
-    const MAX_FILAMENTS = 160;
+    const MAX_FILAMENTS = 240;
     let drawn = 0;
 
     ctx.save();
@@ -1104,8 +1137,8 @@ export class NeuralRenderer {
       const offset = ((seed >>> 9) % 1000) / 1000;
       const cycle = (((time / period + offset) % 1) + 1) % 1;
 
-      // Lit for about a quarter of the cycle. Cheap early-out for the rest.
-      const window = 0.26;
+      // Lit for about 40% of the cycle. Cheap early-out for the rest.
+      const window = 0.4;
       if (cycle > window) continue;
 
       const sourceIndex = graph.index.get(edge.source);
@@ -1141,14 +1174,14 @@ export class NeuralRenderer {
       const filament = ctx.createLinearGradient(ax, ay, bx, by);
       filament.addColorStop(0, rgba(edge.color, 0));
       filament.addColorStop(Math.max(0.001, t - span), rgba(edge.color, 0));
-      filament.addColorStop(t, rgba(edge.color, 0.75 * fade));
+      filament.addColorStop(t, rgba(edge.color, 1 * fade));
       filament.addColorStop(Math.min(0.999, t + span), rgba(edge.color, 0));
       filament.addColorStop(1, rgba(edge.color, 0));
 
       ctx.strokeStyle = filament;
       // Width in screen pixels, so a filament stays visible however far out
       // the camera is. In world units it would vanish at galaxy zoom.
-      ctx.lineWidth = 1.4 * scale;
+      ctx.lineWidth = 2 * scale;
       ctx.beginPath();
       ctx.moveTo(ax, ay);
       ctx.lineTo(bx, by);
@@ -1157,7 +1190,7 @@ export class NeuralRenderer {
       // --- head ---------------------------------------------------
       const hx = ax + (bx - ax) * t;
       const hy = ay + (by - ay) * t;
-      const headRadius = 6 * scale;
+      const headRadius = 10 * scale;
 
       const head = ctx.createRadialGradient(hx, hy, 0, hx, hy, headRadius);
       head.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`);
@@ -1171,8 +1204,8 @@ export class NeuralRenderer {
       // --- discharge ----------------------------------------------
       // A quarter of firings escalate. `seed % 4` picks a stable subset, so
       // the same synapses are the dramatic ones every time round.
-      if (seed % 4 === 0 && cycle < 0.09) {
-        const bolt = 1 - cycle / 0.09;
+      if (seed % 3 === 0 && cycle < 0.13) {
+        const bolt = 1 - cycle / 0.13;
         const path = jaggedBetween(
           { x: ax, y: ay },
           { x: bx, y: by },
@@ -1321,8 +1354,11 @@ export class NeuralRenderer {
 
       // Hubs glow larger. Degree is already folded into `intensity` upstream,
       // this is the geometric part.
+      // At galaxy zoom the halo was sized for a note-sized object and came out
+      // as a 3px smudge. Neurons are the subject at this distance, so they get
+      // a genuine bloom — scaled by degree, because a hub should look like one.
       const base = clustered
-        ? 26 + Math.min(node.degree, 12) * 3
+        ? 70 + Math.min(node.degree, 14) * 11
         : Math.max(node.width, node.height) * 0.72;
       const radius = base * (0.7 + node.intensity * 0.35);
 
@@ -1337,16 +1373,19 @@ export class NeuralRenderer {
       // is a visibly regular pulse, while beating two of different periods
       // gives an irregular flicker that never quite repeats. Both are seeded
       // from the id, so it is stable across frames and reloads.
+      // Scintillation, centred on 1.0 rather than below it. The previous
+      // version averaged around 0.75, which quietly dimmed the entire field —
+      // a twinkle should modulate brightness, not subtract from it.
       let twinkle = 1;
-      if (clustered && !opts.reduceMotion && !opts.interacting) {
+      if (clustered && !opts.reduceMotion) {
         const seed = hashString(node.id);
         const fast = 0.55 + (seed % 140) / 190;
         const slow = 0.11 + ((seed >>> 8) % 90) / 620;
         const phase = (seed % 628) / 100;
         twinkle =
-          0.6 +
-          0.26 * Math.sin(opts.time * fast + phase) +
-          0.14 * Math.sin(opts.time * slow + phase * 1.7);
+          1 +
+          0.3 * Math.sin(opts.time * fast + phase) +
+          0.16 * Math.sin(opts.time * slow + phase * 1.7);
       }
 
       const intensity =
@@ -1374,8 +1413,8 @@ export class NeuralRenderer {
       // exactly one clean point however far out the camera is — in world
       // units it would either vanish or turn into a disc.
       if (clustered && !dimmed) {
-        const core = (0.7 + Math.min(node.degree, 10) * 0.075) / zoom;
-        ctx.globalAlpha = Math.min(1, 0.55 + intensity * 0.35);
+        const core = (1.15 + Math.min(node.degree, 12) * 0.12) / zoom;
+        ctx.globalAlpha = Math.min(1, 0.85 + intensity * 0.15);
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
         ctx.arc(cx, cy, core, 0, Math.PI * 2);
