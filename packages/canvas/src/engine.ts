@@ -4,11 +4,22 @@
  *
  * The central design decision is that **the render loop idles**. A naive
  * `requestAnimationFrame` loop that redraws unconditionally burns a full core
- * and heats the machine even when the user is reading a static board. Here a
- * frame is drawn only when something actually changed: a `dirty` flag set by
- * input and data changes, plus explicit "keep going" signals from the viewport
- * animation, the physics simulation and any running flow animation. When all of
- * those are quiet, the loop stops scheduling frames entirely and CPU use
+ * and heats the machine even when the user is reading a static board.
+ *
+ * A frame is therefore drawn when either of two things is true:
+ *
+ *  - **State changed** — a note moved, the selection changed, the camera was
+ *    nudged. Tracked by the `dirty` flag, set through `invalidate()`.
+ *  - **Something is animating on the clock** — the drifting nebula, rotating
+ *    galaxies, scintillating neurons, signals travelling along synapses. These
+ *    are time-driven, so every frame is a new frame and `dirty` cannot know
+ *    about them. `hasContinuousAnimation` covers that case.
+ *
+ * Conflating the two is a real trap, and one this file fell into: keeping the
+ * loop alive for animation while only *drawing* on `dirty` produces a board
+ * that animates exclusively while you happen to be interacting with it.
+ *
+ * When neither condition holds, no frame is scheduled at all and CPU use
  * returns to zero.
  *
  * Everything else — culling, LOD, sprite caching — lives one layer down in the
@@ -91,7 +102,7 @@ export class CanvasEngine {
 
   /** True while the pointer is driving the camera — renderer drops quality. */
   private interacting = false;
-  /** Set when a flow-animated edge or the nebula needs continuous frames. */
+  /** True when anything on screen advances with the clock. See `frame`. */
   private hasContinuousAnimation = false;
 
   constructor(
@@ -167,6 +178,23 @@ export class CanvasEngine {
       }
     }
 
+    /**
+     * Time-driven animation makes every frame a new frame.
+     *
+     * `dirty` tracks changes to *state* — a note moved, the selection changed,
+     * the camera was nudged. It does not know about anything that varies with
+     * the clock: the drifting nebula, rotating galaxies, scintillating
+     * neurons, signals travelling along synapses.
+     *
+     * Without this line the loop kept scheduling frames (because
+     * `hasContinuousAnimation` said something was animating) but never redrew
+     * any of them (because nothing had marked the frame dirty). The visible
+     * symptom was that the board only animated while you were zooming — the
+     * one time something called `invalidate()`.
+     */
+    const animating = this.hasContinuousAnimation && !this.options.reduceMotion;
+    if (animating) this.dirty = true;
+
     if (this.dirty) {
       this.dirty = false;
       this.renderer.render(this.graph, this.viewport, {
@@ -185,13 +213,9 @@ export class CanvasEngine {
     }
 
     // Only keep the loop alive if something genuinely wants the next frame.
-    const wantsMore =
-      viewportMoving ||
-      physicsRunning ||
-      this.dirty ||
-      (this.hasContinuousAnimation && !this.options.reduceMotion);
-
-    if (wantsMore) this.schedule();
+    // When nothing does, this returns false, no frame is scheduled, and CPU
+    // use goes to zero until the next input.
+    if (viewportMoving || physicsRunning || this.dirty || animating) this.schedule();
   };
 
   /* ---------------------------------------------------------------- */
@@ -245,6 +269,7 @@ export class CanvasEngine {
       };
     });
     this.recomputeGalaxyLinks();
+    this.hasContinuousAnimation = this.wantsContinuousFrames();
     this.invalidate();
   }
 
@@ -271,7 +296,11 @@ export class CanvasEngine {
    */
   private wantsContinuousFrames(): boolean {
     if (this.options.reduceMotion) return false;
+    // The nebula drifts and galaxies rotate, so any board with either keeps
+    // animating regardless of its contents.
     if (this.options.background === 'nebula') return true;
+    if (this.galaxies.length > 0) return true;
+    // Firing synapses and scintillating neurons are time-driven as well.
     if (this.options.neuralActivity !== false && this.graph.edges.length > 0) return true;
     return this.graph.edges.some((edge) => edge.animated);
   }
