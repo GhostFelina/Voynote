@@ -203,6 +203,7 @@ export class NeuralRenderer {
       this.drawNeuralActivity(ctx, graph, viewport, opts);
     } else {
       this.drawGalaxyAxons(ctx, opts, viewport);
+      this.drawClusteredActivity(ctx, graph, viewport, opts);
     }
 
     this.drawNodeGlow(ctx, graph, viewport, opts, clustered);
@@ -495,9 +496,23 @@ export class NeuralRenderer {
       const sprite = this.galaxySprite(galaxy);
       if (sprite) {
         ctx.globalCompositeOperation = 'lighter';
+
+        // A slow breath, out of phase per galaxy. Cortical regions do not sit
+        // at a constant brightness, and a field of perfectly steady discs
+        // reads as a diagram no matter how good the discs are. The period is
+        // derived from the id, so no two galaxies pulse together.
+        const breath =
+          opts.reduceMotion || opts.interacting
+            ? 1
+            : 0.88 +
+              0.12 *
+                Math.sin(
+                  opts.time * (0.14 + (hashString(galaxy.id) % 90) / 900) * Math.PI * 2,
+                );
+
         // Brightness rises as you zoom out, so a galaxy asserts itself exactly
         // when its members stop being legible.
-        ctx.globalAlpha = Math.min(1, (0.42 + far * 0.58) * (isTarget ? 1.7 : 1));
+        ctx.globalAlpha = Math.min(1, (0.42 + far * 0.58) * breath * (isTarget ? 1.7 : 1));
         ctx.drawImage(
           sprite as CanvasImageSource,
           galaxy.x - galaxy.radius,
@@ -1041,6 +1056,162 @@ export class NeuralRenderer {
   }
 
   /**
+   * Synapses firing, seen from galaxy distance.
+   *
+   * At this zoom individual notes are points of light, and drawing every
+   * connection between them would be an illegible net. But drawing *none* of
+   * them — which is what the renderer used to do — leaves a still image, and a
+   * still graph is a diagram rather than a brain.
+   *
+   * So only the synapses that are firing **right now** are drawn: a bright
+   * filament between two neurons, a travelling head, and on a subset of them a
+   * jagged discharge. Roughly a quarter of connections are lit at any instant,
+   * which is what a cortex looks like from far enough away — scattered
+   * filaments flickering inside regions that are otherwise dark.
+   *
+   * Cost is bounded twice over: an edge that is not in its firing window costs
+   * one hash and one comparison, and the number actually drawn is capped, so
+   * this stays flat as the board grows from a hundred notes to six thousand.
+   */
+  private drawClusteredActivity(
+    ctx: CanvasRenderingContext2D,
+    graph: Graph,
+    viewport: Viewport,
+    opts: RenderOptions,
+  ): void {
+    if (!opts.neuralActivity || opts.reduceMotion || opts.interacting) return;
+
+    const zoom = viewport.zoom;
+    const scale = 1 / zoom;
+    const time = opts.time;
+    const view = viewport.visibleRect(300);
+
+    /** Hard cap on filaments per frame, so cost does not track board size. */
+    const MAX_FILAMENTS = 160;
+    let drawn = 0;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+
+    for (const edge of graph.edges) {
+      if (drawn >= MAX_FILAMENTS) break;
+
+      const seed = hashString(edge.id);
+      // Between 1.6s and 4.2s per cycle. Varied periods are what stop the
+      // whole field pulsing in unison, which reads as a screensaver.
+      const period = 1.6 + (seed % 260) / 100;
+      const offset = ((seed >>> 9) % 1000) / 1000;
+      const cycle = (((time / period + offset) % 1) + 1) % 1;
+
+      // Lit for about a quarter of the cycle. Cheap early-out for the rest.
+      const window = 0.26;
+      if (cycle > window) continue;
+
+      const sourceIndex = graph.index.get(edge.source);
+      const targetIndex = graph.index.get(edge.target);
+      if (sourceIndex === undefined || targetIndex === undefined) continue;
+
+      const source = graph.nodes[sourceIndex]!;
+      const target = graph.nodes[targetIndex]!;
+      if (source.hidden || target.hidden) continue;
+
+      const ax = source.x + source.width / 2;
+      const ay = source.y + source.height / 2;
+      const bx = target.x + target.width / 2;
+      const by = target.y + target.height / 2;
+
+      // Cull on the segment's bounding box.
+      if (
+        Math.max(ax, bx) < view.x ||
+        Math.min(ax, bx) > view.x + view.width ||
+        Math.max(ay, by) < view.y ||
+        Math.min(ay, by) > view.y + view.height
+      ) {
+        continue;
+      }
+
+      const t = cycle / window;
+      const fade = Math.sin(t * Math.PI);
+
+      // --- filament ----------------------------------------------
+      // A gradient centred on the travelling head, so the connection lights up
+      // *behind and ahead of the signal* rather than all at once.
+      const span = 0.3;
+      const filament = ctx.createLinearGradient(ax, ay, bx, by);
+      filament.addColorStop(0, rgba(edge.color, 0));
+      filament.addColorStop(Math.max(0.001, t - span), rgba(edge.color, 0));
+      filament.addColorStop(t, rgba(edge.color, 0.75 * fade));
+      filament.addColorStop(Math.min(0.999, t + span), rgba(edge.color, 0));
+      filament.addColorStop(1, rgba(edge.color, 0));
+
+      ctx.strokeStyle = filament;
+      // Width in screen pixels, so a filament stays visible however far out
+      // the camera is. In world units it would vanish at galaxy zoom.
+      ctx.lineWidth = 1.4 * scale;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+
+      // --- head ---------------------------------------------------
+      const hx = ax + (bx - ax) * t;
+      const hy = ay + (by - ay) * t;
+      const headRadius = 6 * scale;
+
+      const head = ctx.createRadialGradient(hx, hy, 0, hx, hy, headRadius);
+      head.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`);
+      head.addColorStop(0.3, rgba(edge.color, 0.55 * fade));
+      head.addColorStop(1, rgba(edge.color, 0));
+      ctx.fillStyle = head;
+      ctx.beginPath();
+      ctx.arc(hx, hy, headRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // --- discharge ----------------------------------------------
+      // A quarter of firings escalate. `seed % 4` picks a stable subset, so
+      // the same synapses are the dramatic ones every time round.
+      if (seed % 4 === 0 && cycle < 0.09) {
+        const bolt = 1 - cycle / 0.09;
+        const path = jaggedBetween(
+          { x: ax, y: ay },
+          { x: bx, y: by },
+          seed + Math.floor(time * 24),
+        );
+
+        ctx.strokeStyle = rgba(edge.color, 0.4 * bolt);
+        ctx.lineWidth = 5 * scale;
+        strokePolyline(ctx, path);
+
+        ctx.strokeStyle = `rgba(255,255,255,${0.95 * bolt})`;
+        ctx.lineWidth = 1.2 * scale;
+        strokePolyline(ctx, path);
+
+        // Both terminals flash — a synapse firing lights what it connects.
+        for (const [tx, ty] of [
+          [ax, ay],
+          [bx, by],
+        ]) {
+          const flashRadius = 22 * scale;
+          const flash = ctx.createRadialGradient(tx!, ty!, 0, tx!, ty!, flashRadius);
+          flash.addColorStop(0, `rgba(255,255,255,${0.5 * bolt})`);
+          flash.addColorStop(0.4, rgba(edge.color, 0.3 * bolt));
+          flash.addColorStop(1, rgba(edge.color, 0));
+          ctx.fillStyle = flash;
+          ctx.beginPath();
+          ctx.arc(tx!, ty!, flashRadius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      drawn++;
+    }
+
+    ctx.restore();
+    this.stats.drawCalls += drawn;
+  }
+
+  /**
    * Axons between galaxies.
    *
    * At galaxy zoom the individual synapses are invisible, so the neural
@@ -1157,8 +1328,23 @@ export class NeuralRenderer {
 
       const selected = opts.selection.has(node.id);
       const hovered = opts.hovered === node.id;
+
+      // At galaxy zoom each neuron is a point of light, and a grid of
+      // identical steady points looks synthetic. A slow per-node twinkle,
+      // seeded from the id so it is stable across frames, is what makes the
+      // field read as something observed rather than plotted.
+      const twinkle =
+        clustered && !opts.reduceMotion && !opts.interacting
+          ? 0.72 +
+            0.28 *
+              Math.sin(opts.time * (0.5 + (hashString(node.id) % 120) / 120) + (hashString(node.id) % 628) / 100)
+          : 1;
+
       const intensity =
-        (dimmed ? 0.25 : 1) * (selected ? 1.7 : hovered ? 1.3 : 1) * node.intensity;
+        (dimmed ? 0.25 : 1) *
+        (selected ? 1.7 : hovered ? 1.3 : 1) *
+        node.intensity *
+        twinkle;
 
       const sprite = this.glow.get(node.glow, radius * zoom, intensity);
       const drawn = sprite.radius / zoom;
