@@ -1354,11 +1354,15 @@ export class NeuralRenderer {
 
       // Hubs glow larger. Degree is already folded into `intensity` upstream,
       // this is the geometric part.
-      // At galaxy zoom the halo was sized for a note-sized object and came out
-      // as a 3px smudge. Neurons are the subject at this distance, so they get
-      // a genuine bloom — scaled by degree, because a hub should look like one.
+      // At galaxy zoom a neuron is a *point*, not a blob.
+      //
+      // The bloom is deliberately tight: brightness comes from the alpha and
+      // from the hard core below, not from spreading the halo out. A large
+      // soft halo at low alpha reads as a smudge, while a small halo at high
+      // alpha reads as a star — same total light, completely different image.
+      // It still scales with degree, because a hub should look like one.
       const base = clustered
-        ? 70 + Math.min(node.degree, 14) * 11
+        ? 26 + Math.min(node.degree, 14) * 4.5
         : Math.max(node.width, node.height) * 0.72;
       const radius = base * (0.7 + node.intensity * 0.35);
 
@@ -1413,11 +1417,23 @@ export class NeuralRenderer {
       // exactly one clean point however far out the camera is — in world
       // units it would either vanish or turn into a disc.
       if (clustered && !dimmed) {
-        const core = (1.15 + Math.min(node.degree, 12) * 0.12) / zoom;
-        ctx.globalAlpha = Math.min(1, 0.85 + intensity * 0.15);
+        // Sized in screen pixels so it stays exactly one clean point however
+        // far out the camera is. In world units it would either vanish or
+        // swell into a disc.
+        const core = (1.05 + Math.min(node.degree, 12) * 0.09) / zoom;
+        ctx.globalAlpha = 1;
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
         ctx.arc(cx, cy, core, 0, Math.PI * 2);
+        ctx.fill();
+
+        // A tiny coloured ring just outside the white core. This is what
+        // carries the star's temperature — without it every point reads as the
+        // same white and the warm minority is lost.
+        ctx.globalAlpha = Math.min(1, 0.5 + intensity * 0.3);
+        ctx.fillStyle = node.color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, core * 1.9, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
       }
