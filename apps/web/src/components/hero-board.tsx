@@ -37,6 +37,17 @@ import { NeuralCanvas } from './neural-canvas';
  * to pan a canvas is a well-known way to make people leave.
  */
 
+/**
+ * The world rectangle the hero frames.
+ *
+ * Covers the Method, Writing and Product galaxies of the demo board — enough
+ * structure to read as a graph, few enough notes that the framing zoom lands
+ * in the band where synapses are drawn. Hand-picked rather than derived,
+ * because "which part of the board is the most flattering" is an editorial
+ * decision, not a computable one.
+ */
+const HERO_FRAME = { x: -820, y: -1180, width: 3260, height: 2260 };
+
 /** Seconds per full cycle. Coprime, so the path does not visibly loop. */
 const DRIFT_X_PERIOD = 47;
 const DRIFT_Y_PERIOD = 71;
@@ -74,10 +85,26 @@ export function HeroBoard({ className }: { className?: string }) {
     if (!ready) return;
 
     // Two frames: the first hands the data to the engine, the second lets it
-    // measure each galaxy from its members before we frame them.
+    // measure each galaxy from its members before we frame anything.
     let second = 0;
     const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => engine.current?.fitToGalaxies(false));
+      second = requestAnimationFrame(() => {
+        // Deliberately *not* `fitToGalaxies`. Framing all nine galaxies lands
+        // around 11% zoom, which is below the cluster threshold — every note
+        // collapses into its galaxy and the synapses between them stop being
+        // drawn at all. The board then reads as a static diagram.
+        //
+        // Framing three galaxies instead sits around 26%: individual neurons,
+        // the synapses joining them, and the signals and discharges running
+        // along those synapses are all visible, with the galaxy haze still
+        // behind them. That band is where the product actually looks alive.
+        engine.current?.viewport.fit(HERO_FRAME, {
+          padding: 60,
+          maxZoom: 0.34,
+          animate: false,
+        });
+        engine.current?.invalidate();
+      });
     });
 
     return () => {

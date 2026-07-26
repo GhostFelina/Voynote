@@ -105,6 +105,34 @@ export class NeuralRenderer {
   private visible: GraphNode[] = [];
   private edgeBatches = new Map<string, GraphEdge[]>();
 
+  /**
+   * Pre-rendered galaxies.
+   *
+   * A spiral galaxy is ~320 scattered points across two arms. Drawing those
+   * with `arc()` every frame, for nine galaxies, is nearly three thousand path
+   * operations per frame — which on its own is enough to miss the frame budget
+   * on a large board. The arms only change when the galaxy does, so each one is
+   * rendered once into a fixed-resolution sprite and blitted thereafter.
+   *
+   * Keyed by identity *and* appearance, so a recolour or a resize invalidates
+   * the entry rather than showing a stale one.
+   */
+  private galaxyCache = new Map<string, Surface>();
+
+  /**
+   * Blob sprites for the nebula background.
+   *
+   * The obvious implementation builds six radial gradients and fills the whole
+   * canvas six times per frame. At 2× DPR on a wide screen that is over twenty
+   * million pixels of overdraw every frame, and it is by far the most
+   * expensive thing the renderer can do. Two pre-rendered blobs, blitted at
+   * moving positions, cost a fraction of that and look identical.
+   */
+  private nebulaSprites: Surface[] = [];
+
+  /** Kept so caches can be rebuilt on demand. */
+  private readonly createSurface: (size: number) => Surface;
+
   constructor(
     private readonly canvas: Surface,
     createSurface: (size: number) => Surface,
@@ -112,6 +140,7 @@ export class NeuralRenderer {
     const ctx = canvas.getContext('2d', { alpha: false }) as CanvasRenderingContext2D | null;
     if (!ctx) throw new Error('Canvas2D context unavailable');
     this.ctx = ctx;
+    this.createSurface = createSurface;
     this.glow = new GlowCache(createSurface);
   }
 
@@ -258,44 +287,105 @@ export class NeuralRenderer {
   /**
    * Slow volumetric drift behind everything.
    *
-   * Six large, very low-opacity radial gradients moving on out-of-phase sine
-   * paths. It reads as depth without a shader, and because the blobs are huge
-   * and few it costs almost nothing. Frozen entirely under reduced motion.
+   * Six large soft blobs on out-of-phase paths. Crucially they are **blitted
+   * from two pre-rendered sprites**, not built as gradients each frame: six
+   * `createRadialGradient` calls followed by six full-canvas fills is over
+   * twenty million shaded pixels per frame at 2× DPR, and it was single
+   * -handedly responsible for dropped frames on wide screens.
+   *
+   * Frozen entirely under reduced motion.
    */
   private drawNebula(
     ctx: CanvasRenderingContext2D,
     viewport: Viewport,
     opts: RenderOptions,
   ): void {
-    const t = opts.reduceMotion ? 0 : opts.time * 0.045;
-    const w = this.cssWidth;
-    const h = this.cssHeight;
-    const { r, g, b } = parseColor(opts.accentColor);
+    this.ensureNebulaSprites(opts.accentColor);
+    if (this.nebulaSprites.length < 2) return;
 
+    // The whole composition is cached into a half-resolution buffer and
+    // re-composed only eight times a second. It drifts at 0.03 rad/s, so a
+    // 125ms-stale frame is not perceptible — and this turns seven full-canvas
+    // passes per frame into one blit, which is the difference between a hero
+    // that holds 60fps and one that does not.
+    const REFRESH_MS = 125;
+    const stale = opts.time * 1000 - this.nebulaBufferTime > REFRESH_MS;
+
+    if (this.nebulaBuffer && !stale) {
+      ctx.drawImage(
+        this.nebulaBuffer as CanvasImageSource,
+        0,
+        0,
+        this.cssWidth,
+        this.cssHeight,
+      );
+      this.stats.drawCalls++;
+      return;
+    }
+
+    this.composeNebula(opts);
+    if (this.nebulaBuffer) {
+      this.nebulaBufferTime = opts.time * 1000;
+      ctx.drawImage(
+        this.nebulaBuffer as CanvasImageSource,
+        0,
+        0,
+        this.cssWidth,
+        this.cssHeight,
+      );
+      this.stats.drawCalls++;
+    }
+
+    void viewport;
+  }
+
+  /** Backing buffer for the composed nebula, at half resolution. */
+  private nebulaBuffer: Surface | null = null;
+  private nebulaBufferTime = -Infinity;
+  private nebulaBufferSize = { width: 0, height: 0 };
+
+  /** Re-compose the nebula into its buffer. */
+  private composeNebula(opts: RenderOptions): void {
+    // Half resolution. It is an out-of-focus cloud; nobody can tell, and it
+    // quarters the pixels shaded.
+    const bw = Math.max(1, Math.round(this.cssWidth / 2));
+    const bh = Math.max(1, Math.round(this.cssHeight / 2));
+
+    if (!this.nebulaBuffer || this.nebulaBufferSize.width !== bw || this.nebulaBufferSize.height !== bh) {
+      this.nebulaBuffer = this.createSurface(1);
+      this.nebulaBuffer.width = bw;
+      this.nebulaBuffer.height = bh;
+      this.nebulaBufferSize = { width: bw, height: bh };
+    }
+
+    const ctx = this.nebulaBuffer.getContext('2d') as CanvasRenderingContext2D | null;
+    if (!ctx) return;
+
+    const t = opts.reduceMotion ? 0 : opts.time * 0.03;
+    const w = bw;
+    const h = bh;
+
+    ctx.clearRect(0, 0, w, h);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
     for (let i = 0; i < 6; i++) {
       const phase = i * 1.37;
-      const cx = w * (0.5 + 0.42 * Math.sin(t * (0.5 + i * 0.11) + phase));
-      const cy = h * (0.5 + 0.38 * Math.cos(t * (0.4 + i * 0.09) + phase * 1.6));
-      const radius = Math.max(w, h) * (0.28 + 0.1 * Math.sin(t * 0.6 + phase));
+      const cx = w * (0.5 + 0.4 * Math.sin(t * (0.5 + i * 0.11) + phase));
+      const cy = h * (0.5 + 0.36 * Math.cos(t * (0.4 + i * 0.09) + phase * 1.6));
+      const radius = Math.max(w, h) * (0.3 + 0.09 * Math.sin(t * 0.6 + phase));
 
-      const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-      // Alternate between the accent and a cool blue so the field has hue
-      // variation rather than reading as one flat tint.
-      const cool = i % 2 === 0;
-      const cr = cool ? r : 60;
-      const cg = cool ? g : 90;
-      const cb = cool ? b : 200;
-      gradient.addColorStop(0, `rgba(${cr},${cg},${cb},0.055)`);
-      gradient.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
-
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, w, h);
+      // Alternate the two tints so the field has hue variation rather than
+      // reading as one flat wash.
+      const sprite = this.nebulaSprites[i % 2]!;
+      ctx.globalAlpha = 0.5;
+      ctx.drawImage(sprite as CanvasImageSource, cx - radius, cy - radius, radius * 2, radius * 2);
     }
 
-    // Faint vignette pulls the eye to the centre and hides the blob edges.
+    ctx.globalAlpha = 1;
+
+    // Vignette pulls the eye to the centre and hides the blob edges. Composed
+    // into the buffer, so it costs nothing on a cached frame.
     ctx.globalCompositeOperation = 'source-over';
     const vignette = ctx.createRadialGradient(
       w / 2,
@@ -306,14 +396,42 @@ export class NeuralRenderer {
       Math.max(w, h) * 0.75,
     );
     vignette.addColorStop(0, 'rgba(0,0,0,0)');
-    vignette.addColorStop(1, 'rgba(0,0,0,0.65)');
+    vignette.addColorStop(1, 'rgba(0,0,0,0.62)');
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, w, h);
 
     ctx.restore();
-    this.stats.drawCalls += 7;
+  }
 
-    void viewport;
+  /** Build the two nebula blobs once, or again if the accent changed. */
+  private nebulaAccent = '';
+
+  private ensureNebulaSprites(accent: string): void {
+    if (this.nebulaSprites.length === 2 && this.nebulaAccent === accent) return;
+
+    this.nebulaAccent = accent;
+    const { r, g, b } = parseColor(accent);
+    // One in the accent hue, one cool blue.
+    const tints: Array<[number, number, number]> = [
+      [r, g, b],
+      [60, 90, 200],
+    ];
+
+    this.nebulaSprites = tints.map(([tr, tg, tb]) => {
+      const size = 256;
+      const surface = this.createSurface(size);
+      const sctx = surface.getContext('2d') as CanvasRenderingContext2D | null;
+      if (!sctx) return surface;
+
+      const half = size / 2;
+      const gradient = sctx.createRadialGradient(half, half, 0, half, half, half);
+      gradient.addColorStop(0, `rgba(${tr},${tg},${tb},0.115)`);
+      gradient.addColorStop(0.45, `rgba(${tr},${tg},${tb},0.045)`);
+      gradient.addColorStop(1, `rgba(${tr},${tg},${tb},0)`);
+      sctx.fillStyle = gradient;
+      sctx.fillRect(0, 0, size, size);
+      return surface;
+    });
   }
 
   /* ---------------------------------------------------------------- */
@@ -368,58 +486,28 @@ export class NeuralRenderer {
       }
 
       const isTarget = opts.galaxyDropTarget === galaxy.id;
-      const { r, g, b } = parseColor(galaxy.color);
 
-      // --- haze ------------------------------------------------
-      ctx.globalCompositeOperation = 'lighter';
-      const haze = ctx.createRadialGradient(
-        galaxy.x,
-        galaxy.y,
-        0,
-        galaxy.x,
-        galaxy.y,
-        galaxy.radius,
-      );
-      const intensity = (0.055 + far * 0.16) * (isTarget ? 2.4 : 1);
-      haze.addColorStop(0, `rgba(${r},${g},${b},${intensity * 1.6})`);
-      haze.addColorStop(0.35, `rgba(${r},${g},${b},${intensity * 0.7})`);
-      haze.addColorStop(0.72, `rgba(${r},${g},${b},${intensity * 0.22})`);
-      haze.addColorStop(1, `rgba(${r},${g},${b},0)`);
-
-      ctx.fillStyle = haze;
-      // Ellipse rather than circle: a perfectly round galaxy reads as a
-      // bubble. The slight flattening is what makes it read as a disc seen at
-      // an angle.
-      ctx.beginPath();
-      ctx.ellipse(galaxy.x, galaxy.y, galaxy.radius, galaxy.radius * 0.82, 0, 0, Math.PI * 2);
-      ctx.fill();
-      this.stats.drawCalls++;
-
-      // --- spiral arms -----------------------------------------
-      // Only worth drawing when the galaxy is the subject. Deterministic from
-      // the id, so a galaxy always has the same arms.
-      if (far > 0.05 && galaxy.shape === 'spiral') {
-        this.drawSpiralArms(ctx, galaxy, far, r, g, b);
+      // --- body ------------------------------------------------
+      // Haze, arms and core all come from one pre-rendered sprite. Building
+      // them per frame is what made large boards stutter: nine galaxies of
+      // ~320 scattered arm points is close to three thousand path operations
+      // before a single note has been drawn.
+      const sprite = this.galaxySprite(galaxy);
+      if (sprite) {
+        ctx.globalCompositeOperation = 'lighter';
+        // Brightness rises as you zoom out, so a galaxy asserts itself exactly
+        // when its members stop being legible.
+        ctx.globalAlpha = Math.min(1, (0.42 + far * 0.58) * (isTarget ? 1.7 : 1));
+        ctx.drawImage(
+          sprite as CanvasImageSource,
+          galaxy.x - galaxy.radius,
+          galaxy.y - galaxy.radius,
+          galaxy.radius * 2,
+          galaxy.radius * 2,
+        );
+        ctx.globalAlpha = 1;
+        this.stats.drawCalls++;
       }
-
-      // --- core ------------------------------------------------
-      const coreRadius = galaxy.radius * (0.06 + far * 0.05);
-      const core = ctx.createRadialGradient(
-        galaxy.x,
-        galaxy.y,
-        0,
-        galaxy.x,
-        galaxy.y,
-        coreRadius,
-      );
-      core.addColorStop(0, `rgba(255,255,255,${0.5 * far + 0.08})`);
-      core.addColorStop(0.4, `rgba(${r},${g},${b},${0.4 * far + 0.06})`);
-      core.addColorStop(1, `rgba(${r},${g},${b},0)`);
-      ctx.fillStyle = core;
-      ctx.beginPath();
-      ctx.arc(galaxy.x, galaxy.y, coreRadius, 0, Math.PI * 2);
-      ctx.fill();
-      this.stats.drawCalls++;
 
       // --- rim -------------------------------------------------
       ctx.globalCompositeOperation = 'source-over';
@@ -442,54 +530,101 @@ export class NeuralRenderer {
   }
 
   /**
-   * Logarithmic spiral arms, drawn as scattered points.
+   * Build (or fetch) a galaxy's sprite.
    *
-   * Two arms, offset by π, with points jittered outward from the curve so the
-   * arms look like dust rather than a drawn line. Sampling is deterministic
-   * from the galaxy id — a galaxy that flickered between different arms every
-   * frame would be unusable.
+   * The sprite is square, `SPRITE` pixels on a side, and represents the galaxy
+   * out to its full radius. It is drawn scaled to world size, which means
+   * resizing a galaxy costs nothing — only a change of colour, shape or
+   * identity invalidates the cache.
+   *
+   * Contents: a soft haze disc, logarithmic spiral arms scattered
+   * deterministically from the galaxy id, and a bright core. All of it is
+   * additive, so blitting it over the background composites the same way the
+   * per-frame version did.
    */
-  private drawSpiralArms(
-    ctx: CanvasRenderingContext2D,
-    galaxy: Galaxy,
-    far: number,
-    r: number,
-    g: number,
-    b: number,
-  ): void {
-    const seed = hashString(galaxy.id);
-    const random = mulberry32(seed);
-    const points = 160;
-    const turns = 1.9;
+  private galaxySprite(galaxy: Galaxy): Surface | null {
+    const key = `${galaxy.id}|${galaxy.color}|${galaxy.shape}|${galaxy.rotation.toFixed(2)}`;
+    const cached = this.galaxyCache.get(key);
+    if (cached) return cached;
 
-    ctx.fillStyle = `rgba(${r},${g},${b},${0.3 * far})`;
+    const SPRITE = 512;
+    const surface = this.createSurface(SPRITE);
+    const sctx = surface.getContext('2d') as CanvasRenderingContext2D | null;
+    if (!sctx) return null;
 
-    for (let arm = 0; arm < 2; arm++) {
-      const armOffset = arm * Math.PI + galaxy.rotation;
+    const half = SPRITE / 2;
+    const { r, g, b } = parseColor(galaxy.color);
 
-      for (let i = 0; i < points; i++) {
-        const t = i / points;
-        // Square root distributes points evenly by area, not along the curve —
-        // otherwise the centre is a dense blob and the rim is empty.
-        const distance = Math.sqrt(t) * galaxy.radius * 0.94;
-        const angle = armOffset + t * Math.PI * 2 * turns;
+    // --- haze ------------------------------------------------------
+    // An ellipse, not a circle: a perfectly round galaxy reads as a bubble.
+    // The flattening is what makes it read as a disc seen at an angle.
+    sctx.save();
+    sctx.translate(half, half);
+    sctx.scale(1, 0.82);
 
-        // Jitter grows outward, which is how real arms fray.
-        const spread = galaxy.radius * 0.05 * (0.3 + t);
-        const jx = (random() - 0.5) * spread * 2;
-        const jy = (random() - 0.5) * spread * 2;
+    const haze = sctx.createRadialGradient(0, 0, 0, 0, 0, half);
+    haze.addColorStop(0, `rgba(${r},${g},${b},0.3)`);
+    haze.addColorStop(0.35, `rgba(${r},${g},${b},0.13)`);
+    haze.addColorStop(0.72, `rgba(${r},${g},${b},0.04)`);
+    haze.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    sctx.fillStyle = haze;
+    sctx.beginPath();
+    sctx.arc(0, 0, half, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.restore();
 
-        const x = galaxy.x + Math.cos(angle) * distance + jx;
-        const y = galaxy.y + Math.sin(angle) * distance * 0.82 + jy;
-        const size = galaxy.radius * 0.004 * (1.4 - t);
+    // --- arms ------------------------------------------------------
+    if (galaxy.shape === 'spiral') {
+      const random = mulberry32(hashString(galaxy.id));
+      const points = 170;
+      const turns = 1.9;
 
-        ctx.beginPath();
-        ctx.arc(x, y, Math.max(0.5, size), 0, Math.PI * 2);
-        ctx.fill();
+      sctx.globalCompositeOperation = 'lighter';
+      sctx.fillStyle = `rgba(${r},${g},${b},0.34)`;
+
+      for (let arm = 0; arm < 2; arm++) {
+        const armOffset = arm * Math.PI + galaxy.rotation;
+
+        for (let i = 0; i < points; i++) {
+          const t = i / points;
+          // Square root distributes points evenly by area, not along the
+          // curve — otherwise the centre is a dense blob and the rim is empty.
+          const distance = Math.sqrt(t) * half * 0.94;
+          const angle = armOffset + t * Math.PI * 2 * turns;
+
+          // Jitter grows outward, which is how real arms fray.
+          const spread = half * 0.05 * (0.3 + t);
+          const x = half + Math.cos(angle) * distance + (random() - 0.5) * spread * 2;
+          const y = half + Math.sin(angle) * distance * 0.82 + (random() - 0.5) * spread * 2;
+
+          sctx.beginPath();
+          sctx.arc(x, y, Math.max(0.6, half * 0.005 * (1.4 - t)), 0, Math.PI * 2);
+          sctx.fill();
+        }
       }
     }
 
-    this.stats.drawCalls++;
+    // --- core ------------------------------------------------------
+    sctx.globalCompositeOperation = 'lighter';
+    const coreRadius = half * 0.1;
+    const core = sctx.createRadialGradient(half, half, 0, half, half, coreRadius);
+    core.addColorStop(0, 'rgba(255,255,255,0.85)');
+    core.addColorStop(0.35, `rgba(${r},${g},${b},0.5)`);
+    core.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    sctx.fillStyle = core;
+    sctx.beginPath();
+    sctx.arc(half, half, coreRadius, 0, Math.PI * 2);
+    sctx.fill();
+
+    // Bound the cache. A board with hundreds of galaxies is not a board, but
+    // an unbounded map would still be a leak.
+    if (this.galaxyCache.size > 48) {
+      const oldest = this.galaxyCache.keys().next().value;
+      if (oldest) this.galaxyCache.delete(oldest);
+    }
+    this.galaxyCache.set(key, surface);
+
+    return surface;
   }
 
   /**
@@ -809,7 +944,10 @@ export class NeuralRenderer {
     if (opts.interacting) return;
 
     const zoom = viewport.zoom;
-    if (zoom < 0.18) return;
+    // Anything above the cluster threshold draws individual neurons, so the
+    // synapses between them should be alive too. Gating this higher left a
+    // dead band where the board looked like a static diagram.
+    if (zoom < CANVAS.LOD_CLUSTER_THRESHOLD) return;
 
     const scale = 1 / zoom;
     const time = opts.time;
@@ -829,7 +967,7 @@ export class NeuralRenderer {
 
         // Each synapse is quiet for most of its cycle. A board where every
         // connection is always firing reads as a screensaver.
-        const travel = 0.42;
+        const travel = 0.5;
         if (cycle > travel) continue;
 
         const geometry = this.edgeGeometry(graph, edge);
@@ -861,18 +999,19 @@ export class NeuralRenderer {
         ctx.fill();
 
         // --- arc ----------------------------------------------
-        // A minority of firings escalate into a full bolt. `seed % 5` picks a
-        // stable subset, so the same synapses are the dramatic ones.
-        if (seed % 5 === 0 && cycle < 0.14 && zoom > 0.3) {
-          const bolt = 1 - cycle / 0.14;
+        // A third of firings escalate into a full discharge. `seed % 3` picks
+        // a stable subset, so the same synapses are the dramatic ones rather
+        // than the whole board flickering at random.
+        if (seed % 3 === 0 && cycle < 0.2) {
+          const bolt = 1 - cycle / 0.2;
           const path = jaggedBetween(from, to, seed + Math.floor(time * 30));
 
-          ctx.strokeStyle = rgba(edge.color, 0.3 * bolt);
-          ctx.lineWidth = 5 * scale;
+          ctx.strokeStyle = rgba(edge.color, 0.34 * bolt);
+          ctx.lineWidth = 6 * scale;
           strokePolyline(ctx, path);
 
-          ctx.strokeStyle = `rgba(255,255,255,${0.85 * bolt})`;
-          ctx.lineWidth = 1.2 * scale;
+          ctx.strokeStyle = `rgba(255,255,255,${0.92 * bolt})`;
+          ctx.lineWidth = 1.4 * scale;
           strokePolyline(ctx, path);
 
           // Terminals flash when the synapse arcs.
@@ -1211,6 +1350,9 @@ export class NeuralRenderer {
 
   dispose(): void {
     this.glow.clear();
+    this.galaxyCache.clear();
+    this.nebulaSprites = [];
+    this.nebulaBuffer = null;
     this.visible.length = 0;
     this.edgeBatches.clear();
   }
