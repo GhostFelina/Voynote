@@ -1333,12 +1333,21 @@ export class NeuralRenderer {
       // identical steady points looks synthetic. A slow per-node twinkle,
       // seeded from the id so it is stable across frames, is what makes the
       // field read as something observed rather than plotted.
-      const twinkle =
-        clustered && !opts.reduceMotion && !opts.interacting
-          ? 0.72 +
-            0.28 *
-              Math.sin(opts.time * (0.5 + (hashString(node.id) % 120) / 120) + (hashString(node.id) % 628) / 100)
-          : 1;
+      // Scintillation. Two out-of-phase sines rather than one: a single sine
+      // is a visibly regular pulse, while beating two of different periods
+      // gives an irregular flicker that never quite repeats. Both are seeded
+      // from the id, so it is stable across frames and reloads.
+      let twinkle = 1;
+      if (clustered && !opts.reduceMotion && !opts.interacting) {
+        const seed = hashString(node.id);
+        const fast = 0.55 + (seed % 140) / 190;
+        const slow = 0.11 + ((seed >>> 8) % 90) / 620;
+        const phase = (seed % 628) / 100;
+        twinkle =
+          0.6 +
+          0.26 * Math.sin(opts.time * fast + phase) +
+          0.14 * Math.sin(opts.time * slow + phase * 1.7);
+      }
 
       const intensity =
         (dimmed ? 0.25 : 1) *
@@ -1356,6 +1365,24 @@ export class NeuralRenderer {
         drawn * 2,
         drawn * 2,
       );
+
+      // At galaxy zoom, a hard white core on top of the halo.
+      //
+      // The halo alone is a smudge; what makes a point of light read as a
+      // *star* is a tiny, absolutely crisp centre inside a soft bloom. The
+      // core is sized in screen pixels rather than world units so it stays
+      // exactly one clean point however far out the camera is — in world
+      // units it would either vanish or turn into a disc.
+      if (clustered && !dimmed) {
+        const core = (0.7 + Math.min(node.degree, 10) * 0.075) / zoom;
+        ctx.globalAlpha = Math.min(1, 0.55 + intensity * 0.35);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(cx, cy, core, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
       this.stats.drawCalls++;
     }
 

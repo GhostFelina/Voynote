@@ -673,9 +673,13 @@ export class CanvasEngine {
       return;
     }
 
+    // The cap must sit *below* `LOD_CLUSTER_THRESHOLD`, not above it. Capping
+    // higher meant a small board framed at a zoom where notes still rendered
+    // as full boxes — so the "farthest view" was not the galaxy view at all,
+    // which is the whole point of this method.
     this.viewport.fit(
       { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
-      { padding: 140, maxZoom: CANVAS.LOD_CLUSTER_THRESHOLD * 1.6, animate },
+      { padding: 140, maxZoom: CANVAS.LOD_CLUSTER_THRESHOLD * 0.8, animate },
     );
     this.invalidate();
   }

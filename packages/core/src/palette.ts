@@ -52,6 +52,62 @@ export const NEURON = [
 
 export type NeuronColorName = (typeof NEURON)[number]['name'];
 
+/* ------------------------------------------------------------------ */
+/* Stellar palette                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Star colours, following the real stellar sequence.
+ *
+ * This is what a neuron is painted with when the board is seen from far
+ * enough out to read as a sky. Ordered hot to cool: white, blue-white,
+ * yellow, amber, orange, red.
+ *
+ * Deliberately desaturated. A field painted in full-chroma orange and red
+ * looks like a filter was applied to it; real warm stars are pale, and that
+ * restraint is what makes the image read as observed rather than designed.
+ */
+export const STELLAR = [
+  '#FFFFFF', // white
+  '#EEF3FF', // blue-white
+  '#D6E4FF', // cool white
+  '#FFF4DE', // yellow-white
+  '#FFE9BC', // yellow
+  '#FFD59A', // amber
+  '#FFB784', // orange
+  '#F79070', // red-orange
+] as const;
+
+/**
+ * Cumulative weights: ~80% white, ~10% yellow, ~10% warm.
+ *
+ * The heavy bias toward white is what makes a field read as a sky. Even
+ * weighting produces confetti — the warm minority only works *because* it is
+ * a minority, landing on the eye the way a planet does among stars.
+ */
+const STELLAR_WEIGHTS = [0.45, 0.66, 0.8, 0.855, 0.9, 0.94, 0.97, 1] as const;
+
+/**
+ * A stable star colour for an id.
+ *
+ * Deterministic, so a note keeps its colour forever — including across
+ * reloads and between devices. Random assignment would make the same board
+ * look different every time you opened it.
+ */
+export function stellarForId(id: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    hash ^= id.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  const roll = (hash >>> 0) / 4294967296;
+  for (let i = 0; i < STELLAR_WEIGHTS.length; i++) {
+    if (roll <= STELLAR_WEIGHTS[i]!) return STELLAR[i]!;
+  }
+  return STELLAR[0]!;
+}
+
 export const SEMANTIC = {
   success: '#34D399',
   warning: '#FBBF24',

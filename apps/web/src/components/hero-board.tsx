@@ -70,29 +70,54 @@ export function HeroBoard({ className }: { className?: string }) {
   /* Framing                                                           */
   /* ---------------------------------------------------------------- */
 
+  /**
+   * True once the board has actually been framed, so the drift knows it has a
+   * real anchor to oscillate around.
+   */
+  const framed = useRef(false);
+
   useEffect(() => {
     if (!ready) return;
 
-    // Two frames: the first hands the data to the engine, the second lets it
-    // measure each galaxy from its members before we frame anything.
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      // The farthest view: every galaxy at once, separate and labelled. This
-      // is the shot the product is about — the whole of what you know, laid
-      // out as regions rather than as a list.
-      //
-      // It sits below the cluster threshold, where individual notes collapse
-      // into their galaxies. The renderer compensates: at this zoom it draws
-      // the synapses that are *firing right now* as bright filaments, so the
-      // regions flicker with activity instead of sitting inert. See
-      // `drawClusteredActivity` in packages/canvas.
-      second = requestAnimationFrame(() => engine.current?.fitToGalaxies(false));
-    });
+    framed.current = false;
+    let handle = 0;
+    let attempts = 0;
 
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
+    /**
+     * Frame the farthest view: every galaxy at once, separate and labelled.
+     * This is the shot the product is about — the whole of what you know, laid
+     * out as regions rather than as a list.
+     *
+     * It sits below the cluster threshold, where notes collapse into their
+     * galaxies and the renderer draws only the synapses that are firing right
+     * now, so the regions flicker instead of sitting inert.
+     *
+     * ### Why this retries
+     *
+     * `Viewport.fit` returns early when the canvas has no size yet, and the
+     * canvas often has no size on the frame the engine is created — layout has
+     * not run, or the aspect-ratio box has not resolved. Calling it once and
+     * hoping meant the viewport silently stayed at 100% zoom, which is exactly
+     * the "it opened zoomed in" failure. So: keep trying until the canvas has
+     * measured, then frame once and stop.
+     */
+    const attempt = () => {
+      const instance = engine.current;
+      attempts++;
+
+      if (instance && instance.viewport.width > 0 && instance.viewport.height > 0) {
+        instance.fitToGalaxies(false);
+        framed.current = true;
+        return;
+      }
+
+      // ~2 seconds of frames. If the canvas still has no size by then,
+      // something else is wrong and retrying forever would just burn a core.
+      if (attempts < 120) handle = requestAnimationFrame(attempt);
     };
+
+    handle = requestAnimationFrame(attempt);
+    return () => cancelAnimationFrame(handle);
   }, [ready]);
 
   /* ---------------------------------------------------------------- */
@@ -115,19 +140,18 @@ export function HeroBoard({ className }: { className?: string }) {
         return;
       }
 
+      // Wait for the framing to land before capturing the anchor. Capturing
+      // early would leave the drift oscillating around the unframed viewport,
+      // and the board would sit off-centre and over-zoomed for good.
+      if (!framed.current) {
+        handle = requestAnimationFrame(tick);
+        return;
+      }
+
       if (start === 0) start = timestamp;
       const elapsed = (timestamp - start) / 1000;
 
-      // Wait for `fitToGalaxies` to finish before capturing the anchor,
-      // otherwise the drift oscillates around the pre-framing viewport and the
-      // board sits off-centre for good.
-      if (!anchor) {
-        if (elapsed < 0.4) {
-          handle = requestAnimationFrame(tick);
-          return;
-        }
-        anchor = { ...instance.viewport.toJSON() };
-      }
+      if (!anchor) anchor = { ...instance.viewport.toJSON() };
 
       const span = instance.viewport.width / anchor.zoom;
 

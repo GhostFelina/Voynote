@@ -1,4 +1,4 @@
-import { CANVAS, accentForIndex, nextGalaxyStyle, uuid } from '@voynote/core';
+import { CANVAS, nextGalaxyStyle, stellarForId, uuid } from '@voynote/core';
 import type { Edge, Galaxy, Note } from '@voynote/core';
 
 /**
@@ -349,8 +349,14 @@ export function buildDemoBoard(count?: number): DemoBoard {
 
       byKey.set(`${cluster.tag}:${index}`, notes.length);
 
+      // Colour comes from the note's own id, so every board is a sky: mostly
+      // white, a scattering of yellow, a few warm ones. Assigning by cluster
+      // instead would produce nine solid blocks of colour, which reads as a
+      // chart rather than as a field of stars.
+      const noteId = uuid();
+
       notes.push({
-        id: uuid(),
+        id: noteId,
         boardId,
         workspaceId,
         ownerId,
@@ -369,15 +375,16 @@ export function buildDemoBoard(count?: number): DemoBoard {
         rotation: 0,
         style: {
           shape,
-          color: accentForIndex(cluster.accent + (seed.hub ? 0 : index % 3)),
+          color: stellarForId(noteId),
           fontFamily: 'inter',
           fontSize: 15,
           fontWeight: 400,
           opacity: 1,
           borderWidth: 1,
           borderRadius: 18,
-          // Hubs glow harder — they are the notes the cluster hangs off.
-          intensity: seed.hub ? 2 : 1,
+          // Hubs are the giants of the field: brighter, and always white.
+          glow: seed.hub ? '#FFFFFF' : stellarForId(noteId),
+          intensity: seed.hub ? 2.4 : 1,
         },
         tags: [cluster.tag],
         frameId: null,
@@ -488,7 +495,13 @@ export function buildDemoBoard(count?: number): DemoBoard {
         y: clampWorld(Math.sin(angle) * radius * 0.7),
         width: 200,
         height: 120,
-        style: { ...template.style, color: accentForIndex(i), intensity: 1, shape: 'capsule' },
+        style: {
+          ...template.style,
+          color: stellarForId(id),
+          glow: stellarForId(id),
+          intensity: 1,
+          shape: 'capsule',
+        },
         isPinned: false,
         tags: ['filler'],
         galaxyId: null,
