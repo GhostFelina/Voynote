@@ -1347,6 +1347,26 @@ export class NeuralRenderer {
 
     const layout = this.labelLayout(ctx, label, TRACKING);
 
+    /*
+     * Drop the name when the galaxy is too small to hold it.
+     *
+     * A constant-size label is right at every zoom you would actually read at,
+     * but it has one failure mode at the far end: once the discs are smaller
+     * than their own names, nine labels of fixed width collide into an
+     * unreadable pile in the middle of the board. A galaxy you cannot
+     * distinguish does not need naming — at that distance the shape and colour
+     * are the identifier, and the name comes back the moment you move in.
+     *
+     * Measured against the drawn width rather than a fixed zoom, so a galaxy
+     * called "Q" survives further out than one called "Engineering", which is
+     * exactly the behaviour you want.
+     */
+    const onScreenWidth = galaxy.radius * 2 * viewport.zoom;
+    if (onScreenWidth < layout.width * 0.85) {
+      ctx.restore();
+      return;
+    }
+
     // The label sits above the galaxy's rim, offset in screen pixels so it
     // keeps a constant visual gap rather than one that grows with zoom.
     const anchor = viewport.toScreen(galaxy.x, galaxy.y - galaxy.radius * 0.82);
@@ -2080,7 +2100,11 @@ export class NeuralRenderer {
       const drawn = sprite.radius / this.dpr;
 
       ctx.globalCompositeOperation = this.palette.additive;
-      ctx.globalAlpha = clamp(alpha * 0.85 * this.palette.glowScale * opts.glowStrength, 0, 1);
+      ctx.globalAlpha = clamp(
+        alpha * 0.85 * this.palette.glowScale * opts.glowStrength * node.glowScale,
+        0,
+        1,
+      );
       ctx.drawImage(
         sprite.canvas as CanvasImageSource,
         centre.x - drawn,

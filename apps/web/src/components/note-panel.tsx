@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { GALAXY_COLORS, galaxyCoreFor, stellarForAge } from '@voynote/core';
+import { GALAXY_COLORS, NEURON, galaxyCoreFor, stellarForAge } from '@voynote/core';
 import type { Galaxy, GalaxyCore, Note } from '@voynote/core';
 
 /**
@@ -48,6 +48,9 @@ export interface NotePanelStrings {
   search: string;
   rename: string;
   colour: string;
+  brightness: string;
+  glow: string;
+  style: string;
   core: string;
   coreBlackhole: string;
   coreSun: string;
@@ -81,6 +84,7 @@ export interface NotePanelProps {
   onCreateGalaxy: () => void;
   onDeleteNote: (id: string) => void;
   onMoveNote: (noteId: string, galaxyId: string | null) => void;
+  onStyleNote: (noteId: string, patch: { color?: string; intensity?: number }) => void;
   onUpdateGalaxy: (id: string, patch: Partial<Galaxy>) => void;
   onDeleteGalaxy: (id: string) => void;
 }
@@ -107,6 +111,7 @@ export function NotePanel({
   onCreateGalaxy,
   onDeleteNote,
   onMoveNote,
+  onStyleNote,
   onUpdateGalaxy,
   onDeleteGalaxy,
 }: NotePanelProps) {
@@ -129,6 +134,7 @@ export function NotePanel({
           onChange={(patch) => onChangeNote(selectedNote.id, patch)}
           onDelete={() => onDeleteNote(selectedNote.id)}
           onMove={(galaxyId) => onMoveNote(selectedNote.id, galaxyId)}
+          onStyle={(patch) => onStyleNote(selectedNote.id, patch)}
         />
       ) : selectedGalaxy ? (
         <GalaxyNotes
@@ -694,6 +700,26 @@ function GalaxySettings({
         </div>
       </div>
 
+      <label className="mt-3 block">
+        <span className="flex items-baseline justify-between">
+          <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+            {strings.glow}
+          </span>
+          <span className="font-mono text-[10.5px] tabular-nums text-ink-dim">
+            {(galaxy.glow ?? 1).toFixed(2)}
+          </span>
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={2}
+          step={0.05}
+          value={galaxy.glow ?? 1}
+          onChange={(event) => onUpdate({ glow: Number(event.target.value) })}
+          className="mt-1 h-1 w-full cursor-pointer appearance-none rounded-full bg-overlay accent-neuron-violet"
+        />
+      </label>
+
       <div className="mt-3 flex items-center justify-between">
         <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
           {strings.core}
@@ -734,6 +760,7 @@ function NoteEditor({
   onChange,
   onDelete,
   onMove,
+  onStyle,
 }: {
   strings: NotePanelStrings;
   locale: string;
@@ -743,9 +770,11 @@ function NoteEditor({
   onChange: (patch: { title?: string; contentText?: string }) => void;
   onDelete: () => void;
   onMove: (galaxyId: string | null) => void;
+  onStyle: (patch: { color?: string; intensity?: number }) => void;
 }) {
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
   const [moving, setMoving] = useState(false);
+  const [styling, setStyling] = useState(false);
   const formatDate = useDateFormatter(locale);
 
   // Focus the title when a note opens, but only if it is still untitled —
@@ -787,8 +816,23 @@ function NoteEditor({
 
         <button
           type="button"
+          onClick={() => setStyling((open) => !open)}
+          aria-expanded={styling}
+          aria-label={strings.style}
+          className={`ml-auto rounded-lg p-1.5 transition-colors hover:bg-raised ${
+            styling ? 'bg-raised text-ink' : 'text-ink-dim hover:text-ink'
+          }`}
+        >
+          <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.4" stroke="currentColor" strokeWidth="1.4" fill="none" />
+            <circle cx="8" cy="8" r="2" fill="currentColor" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
           onClick={onDelete}
-          className="ml-auto rounded-lg p-1.5 text-ink-dim transition-colors hover:bg-raised hover:text-danger"
+          className="rounded-lg p-1.5 text-ink-dim transition-colors hover:bg-raised hover:text-danger"
           aria-label={strings.deleteNote}
         >
           <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
@@ -841,6 +885,78 @@ function NoteEditor({
                 </button>
               ))}
           </div>
+        </div>
+      ) : null}
+
+      {styling ? (
+        <div className="border-y border-line bg-raised/40 px-3 py-3">
+          {/*
+            Colour and brightness, and deliberately not shape.
+            
+            There are no note bodies on this canvas any more, so a shape picker
+            would be a control that changes nothing — and the star's *own*
+            colour is its age, which the user should not be able to falsify or
+            the ageing stops meaning anything. What this colour actually drives
+            is the note's card accent and the connections drawn from it, which
+            is a real and visible choice.
+          */}
+          <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+            {strings.colour}
+          </span>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {NEURON.map((accent) => (
+              <button
+                key={accent.name}
+                type="button"
+                onClick={() => onStyle({ color: accent.hex })}
+                aria-label={accent.name}
+                aria-pressed={note.style.color === accent.hex}
+                className="h-6 w-6 rounded-full transition-transform hover:scale-110"
+                style={{
+                  background: accent.hex,
+                  boxShadow:
+                    note.style.color === accent.hex
+                      ? `0 0 0 2px var(--color-base, #050507), 0 0 0 3.5px ${accent.hex}`
+                      : 'none',
+                }}
+              />
+            ))}
+          </div>
+
+          <label className="mt-3 block">
+            <span className="flex items-baseline justify-between">
+              <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+                {strings.brightness}
+              </span>
+              <span className="font-mono text-[10.5px] tabular-nums text-ink-dim">
+                {note.style.intensity.toFixed(1)}
+              </span>
+            </span>
+            {/*
+              Brightness is the one control that changes the star itself, and it
+              is the honest one to expose: how much this note matters is a
+              judgement only the author can make, and on a field of a hundred
+              points size is the only channel left once colour has been spent on
+              age.
+            */}
+            <input
+              type="range"
+              min={0.4}
+              max={4}
+              step={0.1}
+              value={note.style.intensity}
+              onChange={(event) => onStyle({ intensity: Number(event.target.value) })}
+              className="mt-1 h-1 w-full cursor-pointer appearance-none rounded-full bg-overlay accent-neuron-violet"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={() => setStyling(false)}
+            className="mt-3 w-full rounded-lg bg-raised py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-overlay"
+          >
+            {strings.done}
+          </button>
         </div>
       ) : null}
 

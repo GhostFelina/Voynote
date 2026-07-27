@@ -87,6 +87,14 @@ export interface Galaxy {
    * position is a decision, not a derivation".
    */
   isPinned?: boolean;
+  /**
+   * How brightly this region's neurons burn, as a multiplier. 1 is normal.
+   *
+   * Per galaxy rather than per board, because the reason to turn one down is
+   * almost always local: an archive you keep but do not want shouting, or a
+   * dense cluster whose combined bloom is drowning the region next to it.
+   */
+  glow?: number;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

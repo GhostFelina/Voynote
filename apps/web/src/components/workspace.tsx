@@ -310,6 +310,24 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
     [galaxies],
   );
 
+  /**
+   * Restyle a note.
+   *
+   * Deliberately does *not* bump `updatedAt`. Ageing answers "have you thought
+   * about this lately", and picking a colour is not thinking about it — letting
+   * a style tweak reset the star to white would make the whole decay signal
+   * trivially falsifiable.
+   */
+  const styleNote = useCallback((id: string, patch: { color?: string; intensity?: number }) => {
+    setNotes((current) =>
+      current.map((note) =>
+        note.id === id
+          ? { ...note, style: { ...note.style, ...patch }, rev: note.rev + 1 }
+          : note,
+      ),
+    );
+  }, []);
+
   const updateGalaxy = useCallback((id: string, patch: Partial<Galaxy>) => {
     setGalaxies((current) =>
       current.map((galaxy) =>
@@ -564,6 +582,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           onCreateGalaxy={createGalaxy}
           onDeleteNote={deleteNote}
           onMoveNote={moveNote}
+          onStyleNote={styleNote}
           onUpdateGalaxy={updateGalaxy}
           onDeleteGalaxy={deleteGalaxy}
         />

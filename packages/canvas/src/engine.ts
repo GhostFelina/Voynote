@@ -492,6 +492,13 @@ export class CanvasEngine {
     const measured = galaxies.map((galaxy) => {
       const own = members.get(galaxy.id) ?? [];
       const stats = measureGalaxy(galaxy, own);
+
+      // Push the region's brightness down onto its members. Denormalising it
+      // here — where we are already walking the membership — keeps the star
+      // pass free of a per-node map lookup sixty times a second.
+      const glow = galaxy.glow ?? 1;
+      for (const node of own) node.glowScale = glow;
+
       return {
         ...galaxy,
         // A galaxy the user has placed by hand keeps its centre; one that has

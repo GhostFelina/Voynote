@@ -55,6 +55,8 @@ export function buildGraph(notes: Note[], edges: Edge[], now: number = Date.now(
       hidden: note.isHidden,
       decay: age.decay,
       swell: age.swell,
+      // Filled in by the engine once galaxies are known — see `setGalaxies`.
+      glowScale: 1,
       galaxyId: note.galaxyId,
     });
   }

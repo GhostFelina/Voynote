@@ -115,6 +115,14 @@ export interface GraphNode {
   decay: number;
   /** Radius multiplier that comes with age. Dying stars swell. */
   swell: number;
+  /**
+   * Brightness multiplier inherited from this node's galaxy.
+   *
+   * Denormalised onto the node for the same reason `galaxyId` is: the star pass
+   * runs per visible node per frame, and a map lookup there would be a lookup
+   * the renderer does not need to make.
+   */
+  glowScale: number;
   /** Galaxy membership, denormalised so the renderer needs no extra lookup. */
   galaxyId: string | null;
 }
