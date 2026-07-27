@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CanvasEngine, type EngineOptions } from '@voynote/canvas';
 import type { Edge, Galaxy, Note, Point } from '@voynote/core';
 
+import { useTheme } from './theme-provider';
+
 /**
  * React wrapper around `CanvasEngine`.
  *
@@ -160,6 +162,13 @@ export function NeuralCanvas({
   useEffect(() => {
     if (ready && options) engine.current?.setOptions(options);
   }, [ready, options]);
+
+  // The canvas paints itself, so it cannot inherit the theme through CSS the
+  // way the rest of the page does — it has to be told.
+  const { resolved } = useTheme();
+  useEffect(() => {
+    if (ready) engine.current?.setOptions({ theme: resolved });
+  }, [ready, resolved]);
 
   /* ---------------------------------------------------------------- */
   /* Pointer plumbing                                                  */

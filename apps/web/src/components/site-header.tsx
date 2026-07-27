@@ -6,6 +6,7 @@ import { getTranslator } from '~/lib/i18n';
 
 import { BrandMark } from './brand-mark';
 import { LanguageSwitcher } from './language-switcher';
+import { ThemeToggle } from './theme-toggle';
 
 /**
  * Top navigation.
@@ -48,6 +49,9 @@ export function SiteHeader({ locale }: { locale: Locale }) {
         </div>
 
         <div className="flex items-center gap-2">
+          <div className="hidden sm:block">
+            <ThemeToggle label={t('settings', 'theme')} />
+          </div>
           <LanguageSwitcher currentLocale={locale} label={t('nav', 'changeLanguage')} />
           <Link
             href={`/${locale}/sign-in`}

@@ -31,6 +31,18 @@ export type Surface = HTMLCanvasElement | OffscreenCanvas;
 export interface RenderOptions {
   background: 'void' | 'grid' | 'dots' | 'nebula';
   accentColor: string;
+  /**
+   * Which theme to paint in.
+   *
+   * Not a colour swap. The dark themes build the image out of **additive**
+   * light — glow sprites composited with `lighter`, which is how a star field
+   * works and is physically the right model for something emitting light on
+   * black. On white, additive compositing does nothing at all: adding light to
+   * a white pixel leaves it white. The light theme therefore uses a different
+   * model entirely — solid ink with soft shadows, subtractive rather than
+   * additive — and the two are branched wherever it matters.
+   */
+  theme: 'oled' | 'dark' | 'light';
   /** Galaxies on this board. Drawn beneath everything else. */
   galaxies: readonly Galaxy[];
   /** Galaxy the pointer is currently over — highlighted as a drop target. */
@@ -62,6 +74,7 @@ export interface RenderOptions {
 export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
   background: 'void',
   accentColor: '#7C5CFF',
+  theme: 'oled',
   galaxies: [],
   galaxyDropTarget: null,
   galaxyLinks: [],
@@ -73,6 +86,94 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
   interacting: false,
   reduceMotion: false,
   time: 0,
+};
+
+/**
+ * Canvas colours per theme.
+ *
+ * Kept here rather than read from CSS custom properties: the renderer runs
+ * inside a Worker on some paths and against an `OffscreenCanvas` on others,
+ * neither of which can see the document's computed styles.
+ */
+interface CanvasPalette {
+  /** Page behind everything. */
+  surface: string;
+  /** Note body fill, top and bottom of its gradient. */
+  bodyTop: string;
+  bodyBottom: string;
+  /** Note border at rest and on hover. */
+  border: string;
+  borderHover: string;
+  /** Note title. */
+  ink: string;
+  /** Grid and dot backgrounds. */
+  guide: string;
+  /** Star cores and signal heads. */
+  spark: string;
+  /** Label text, and the shadow that keeps it readable. */
+  labelInk: string;
+  labelShadow: string;
+  /** How light is combined. Additive on dark, ordinary alpha on light. */
+  additive: GlobalCompositeOperation;
+  /** Global multiplier on every glow, so light mode is not a blown-out mess. */
+  glowScale: number;
+  /** Multiplier on edge opacity. */
+  edgeScale: number;
+}
+
+const PALETTES: Record<RenderOptions['theme'], CanvasPalette> = {
+  oled: {
+    surface: '#000000',
+    bodyTop: 'rgba(24,24,32,0.97)',
+    bodyBottom: 'rgba(13,13,19,0.99)',
+    border: 'rgba(255,255,255,0.14)',
+    borderHover: 'rgba(255,255,255,0.32)',
+    ink: '#F4F4F7',
+    guide: '#8A8AA8',
+    spark: '#FFFFFF',
+    labelInk: 'rgba(255,255,255,0.92)',
+    labelShadow: 'rgba(0,0,0,0.9)',
+    additive: 'lighter',
+    glowScale: 1,
+    edgeScale: 1,
+  },
+  dark: {
+    surface: '#0A0A0E',
+    bodyTop: 'rgba(30,30,40,0.97)',
+    bodyBottom: 'rgba(19,19,27,0.99)',
+    border: 'rgba(255,255,255,0.14)',
+    borderHover: 'rgba(255,255,255,0.32)',
+    ink: '#F4F4F7',
+    guide: '#8A8AA8',
+    spark: '#FFFFFF',
+    labelInk: 'rgba(255,255,255,0.92)',
+    labelShadow: 'rgba(0,0,0,0.9)',
+    additive: 'lighter',
+    glowScale: 1,
+    edgeScale: 1,
+  },
+  light: {
+    surface: '#FBFBFD',
+    bodyTop: 'rgba(255,255,255,0.98)',
+    bodyBottom: 'rgba(246,246,250,0.99)',
+    border: 'rgba(20,20,27,0.14)',
+    borderHover: 'rgba(20,20,27,0.34)',
+    ink: '#14141B',
+    guide: '#5B6472',
+    // On paper the "spark" is ink, not light — a white core on white is
+    // invisible, and this is the one substitution the whole light theme turns
+    // on.
+    spark: '#14141B',
+    labelInk: 'rgba(20,20,27,0.78)',
+    labelShadow: 'rgba(255,255,255,0.95)',
+    additive: 'source-over',
+    // Haloes are kept faint: on white they read as smudges rather than as
+    // light, so they become a hint of tint around solid marks.
+    glowScale: 0.35,
+    // Edges carry more of the image on paper, where there is no glow to carry
+    // it instead.
+    edgeScale: 1.5,
+  },
 };
 
 /** Frame statistics, surfaced to the dev overlay and perf tests. */
@@ -135,6 +236,9 @@ export class NeuralRenderer {
   /** Kept so caches can be rebuilt on demand. */
   private readonly createSurface: (size: number) => Surface;
 
+  /** Resolved at the top of every frame from `options.theme`. */
+  private palette: CanvasPalette = PALETTES.oled;
+
   constructor(
     private readonly canvas: Surface,
     createSurface: (size: number) => Surface,
@@ -166,6 +270,11 @@ export class NeuralRenderer {
     const started = now();
     const opts = { ...DEFAULT_RENDER_OPTIONS, ...options };
     const ctx = this.ctx;
+
+    // Resolved once per frame. Every pass reads from here rather than testing
+    // the theme itself, so adding a theme is one entry in `PALETTES` instead of
+    // a branch in a dozen methods.
+    this.palette = PALETTES[opts.theme] ?? PALETTES.oled;
 
     this.stats.drawCalls = 0;
 
@@ -240,16 +349,19 @@ export class NeuralRenderer {
     viewport: Viewport,
     opts: RenderOptions,
   ): void {
-    // True #000: on OLED these pixels are switched off, which is both the look
-    // and a real power saving on phones.
-    ctx.fillStyle = '#000000';
+    // On OLED this is true #000 and the pixels are switched off, which is both
+    // the look and a real power saving on phones. The light theme substitutes
+    // paper.
+    ctx.fillStyle = this.palette.surface;
     ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
     this.stats.drawCalls++;
 
     if (opts.background === 'void') return;
 
     if (opts.background === 'nebula') {
-      this.drawNebula(ctx, viewport, opts);
+      // Nebula is emitted light. On paper it would be a grey smudge, so the
+      // light theme falls through to the plain surface instead.
+      if (opts.theme !== 'light') this.drawNebula(ctx, viewport, opts);
       return;
     }
 
@@ -269,7 +381,7 @@ export class NeuralRenderer {
 
     ctx.save();
     if (opts.background === 'dots') {
-      ctx.fillStyle = rgba('#8A8AA8', alpha);
+      ctx.fillStyle = rgba(this.palette.guide, alpha);
       const radius = Math.max(0.6, Math.min(1.6, zoom));
       for (let x = offsetX; x < this.cssWidth + screenStep; x += screenStep) {
         for (let y = offsetY; y < this.cssHeight + screenStep; y += screenStep) {
@@ -279,7 +391,7 @@ export class NeuralRenderer {
         }
       }
     } else {
-      ctx.strokeStyle = rgba('#8A8AA8', alpha * 0.7);
+      ctx.strokeStyle = rgba(this.palette.guide, alpha * 0.7);
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let x = offsetX; x < this.cssWidth + screenStep; x += screenStep) {
@@ -379,7 +491,7 @@ export class NeuralRenderer {
 
     ctx.clearRect(0, 0, w, h);
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = this.palette.additive;
 
     for (let i = 0; i < 6; i++) {
       const phase = i * 1.37;
@@ -506,7 +618,7 @@ export class NeuralRenderer {
       // before a single note has been drawn.
       const sprite = this.galaxySprite(galaxy);
       if (sprite) {
-        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalCompositeOperation = this.palette.additive;
 
         const seed = hashString(galaxy.id);
 
@@ -645,7 +757,7 @@ export class NeuralRenderer {
 
     // --- accretion disc ------------------------------------------
     ctx.rotate(spin * 2.2);
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = this.palette.additive;
 
     const glow = ctx.createRadialGradient(0, 0, horizon * 0.8, 0, 0, disc);
     glow.addColorStop(0, `rgba(255,255,255,${0.9 * breath})`);
@@ -675,7 +787,7 @@ export class NeuralRenderer {
     ctx.fill();
 
     // --- photon ring ---------------------------------------------
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = this.palette.additive;
     const ring = ctx.createRadialGradient(0, 0, horizon * 0.94, 0, 0, horizon * 1.35);
     ring.addColorStop(0, 'rgba(255,255,255,0)');
     ring.addColorStop(0.35, `rgba(255,246,224,${0.95 * breath})`);
@@ -741,7 +853,7 @@ export class NeuralRenderer {
       const points = 170;
       const turns = 1.9;
 
-      sctx.globalCompositeOperation = 'lighter';
+      sctx.globalCompositeOperation = this.palette.additive;
       sctx.fillStyle = `rgba(${r},${g},${b},0.62)`;
 
       for (let arm = 0; arm < 2; arm++) {
@@ -771,7 +883,7 @@ export class NeuralRenderer {
     // hole is drawn separately, unrotated, on top of this. Baking a bright
     // core into the sprite would put a spinning highlight where the nucleus
     // should sit perfectly still.
-    sctx.globalCompositeOperation = 'lighter';
+    sctx.globalCompositeOperation = this.palette.additive;
     const bulgeRadius = half * 0.26;
     const bulge = sctx.createRadialGradient(half, half, 0, half, half, bulgeRadius);
     bulge.addColorStop(0, `rgba(${r},${g},${b},0.34)`);
@@ -849,9 +961,9 @@ export class NeuralRenderer {
 
     // A soft shadow instead of a plate. Keeps the name readable over a bright
     // core without drawing a box around it.
-    ctx.shadowColor = 'rgba(0,0,0,0.9)';
+    ctx.shadowColor = this.palette.labelShadow;
     ctx.shadowBlur = 8 * scale;
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillStyle = this.palette.labelInk;
 
     ctx.textAlign = 'left';
     let cursor = galaxy.x - total / 2;
@@ -922,7 +1034,7 @@ export class NeuralRenderer {
     // aware of them without them competing with the note you are reading.
     if (!opts.interacting && zoom > 0.3) {
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalCompositeOperation = this.palette.additive;
       ctx.lineCap = 'round';
       for (const [key, batch] of this.edgeBatches) {
         const [color, , dim] = key.split('|');
@@ -947,7 +1059,10 @@ export class NeuralRenderer {
       // the board and should be clear; close in the note is the subject and a
       // bright line across it is just noise.
       const closeness = Math.min(1, Math.max(0, (zoom - 0.3) / 0.7));
-      ctx.strokeStyle = rgba(color!, dimmed ? 0.06 : 0.5 - closeness * 0.24);
+      ctx.strokeStyle = rgba(
+        color!,
+        (dimmed ? 0.06 : 0.5 - closeness * 0.24) * this.palette.edgeScale,
+      );
       ctx.lineWidth = Math.max(0.6 / zoom, (batch[0]?.width ?? 1.5) * 0.7 / Math.max(zoom, 0.5));
 
       if (kind === 'dashed') {
@@ -1035,7 +1150,7 @@ export class NeuralRenderer {
     // Flow particles: three dots travelling the curve, out of phase.
     if (edge.animated && !opts.reduceMotion && !opts.interacting && zoom > 0.4) {
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalCompositeOperation = this.palette.additive;
       ctx.fillStyle = rgba(edge.color, 0.9);
       for (let i = 0; i < 3; i++) {
         const t = ((opts.time * 0.35 + i / 3) % 1 + 1) % 1;
@@ -1145,7 +1260,7 @@ export class NeuralRenderer {
     const time = opts.time;
 
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = this.palette.additive;
     ctx.lineCap = 'round';
 
     for (const batch of this.edgeBatches.values()) {
@@ -1185,7 +1300,7 @@ export class NeuralRenderer {
 
         // --- head ---------------------------------------------
         const head = bezierPoint(from, c1, c2, to, t);
-        ctx.fillStyle = `rgba(255,255,255,${0.95 * fade})`;
+        ctx.fillStyle = rgba(this.palette.spark, 0.95 * fade);
         ctx.beginPath();
         ctx.arc(head.x, head.y, 1.5 * scale, 0, Math.PI * 2);
         ctx.fill();
@@ -1235,7 +1350,7 @@ export class NeuralRenderer {
     let drawn = 0;
 
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = this.palette.additive;
     ctx.lineCap = 'round';
 
     for (const edge of graph.edges) {
@@ -1290,7 +1405,7 @@ export class NeuralRenderer {
       const from = Math.max(0, t - span);
       const to = Math.min(1, t + span);
 
-      ctx.strokeStyle = rgba(edge.color, 0.85 * fade);
+      ctx.strokeStyle = rgba(edge.color, 0.85 * fade * this.palette.edgeScale);
       // Width in screen pixels, so a filament stays visible however far out
       // the camera is. In world units it would vanish at galaxy zoom.
       ctx.lineWidth = 2 * scale;
@@ -1350,7 +1465,7 @@ export class NeuralRenderer {
     const animate = opts.neuralActivity && !opts.reduceMotion && !opts.interacting;
 
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = this.palette.additive;
     ctx.lineCap = 'round';
 
     for (const link of opts.galaxyLinks) {
@@ -1403,7 +1518,7 @@ export class NeuralRenderer {
       }
 
       const head = bezierPoint(from, c1, c2, to, along);
-      ctx.fillStyle = `rgba(255,255,255,${0.9 * fade})`;
+      ctx.fillStyle = rgba(this.palette.spark, 0.9 * fade);
       ctx.beginPath();
       ctx.arc(head.x, head.y, thickness * 0.9, 0, Math.PI * 2);
       ctx.fill();
@@ -1427,7 +1542,7 @@ export class NeuralRenderer {
     const zoom = viewport.zoom;
 
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = this.palette.additive;
 
     for (const node of this.visible) {
       const dimmed = opts.focus !== null && !opts.focus.has(node.id);
@@ -1499,7 +1614,7 @@ export class NeuralRenderer {
         : this.glow.get(node.glow, radius * zoom, intensity);
       const drawn = sprite.radius / zoom;
 
-      ctx.globalAlpha = Math.max(0, Math.min(1, twinkle));
+      ctx.globalAlpha = Math.max(0, Math.min(1, twinkle * this.palette.glowScale));
       ctx.drawImage(
         sprite.canvas as CanvasImageSource,
         cx - drawn,
@@ -1553,8 +1668,8 @@ export class NeuralRenderer {
       // meant a pale note became a flat grey slab and a saturated one became a
       // coloured brick. Neither looked like a note.
       const fill = ctx.createLinearGradient(node.x, node.y, node.x, node.y + node.height);
-      fill.addColorStop(0, `rgba(${24 + r * 0.06},${24 + g * 0.06},${32 + b * 0.07},0.97)`);
-      fill.addColorStop(1, `rgba(${13 + r * 0.03},${13 + g * 0.03},${19 + b * 0.04},0.99)`);
+      fill.addColorStop(0, this.palette.bodyTop);
+      fill.addColorStop(1, this.palette.bodyBottom);
 
       this.tracePath(ctx, node);
       ctx.fillStyle = fill;
@@ -1574,8 +1689,10 @@ export class NeuralRenderer {
 
       // A single hairline along the top edge. This is what makes a dark
       // surface read as glass rather than as a hole cut in the background.
-      ctx.fillStyle = 'rgba(255,255,255,0.085)';
-      ctx.fillRect(node.x, node.y, node.width, 1);
+      if (this.palette.additive === 'lighter') {
+        ctx.fillStyle = 'rgba(255,255,255,0.085)';
+        ctx.fillRect(node.x, node.y, node.width, 1);
+      }
       ctx.restore();
 
       // --- border ------------------------------------------------
@@ -1587,8 +1704,8 @@ export class NeuralRenderer {
       ctx.strokeStyle = selected
         ? rgba(node.color, 1)
         : hovered
-          ? 'rgba(255,255,255,0.32)'
-          : 'rgba(255,255,255,0.14)';
+          ? this.palette.borderHover
+          : this.palette.border;
       ctx.stroke();
       this.stats.drawCalls += 4;
 
@@ -1662,7 +1779,7 @@ export class NeuralRenderer {
 
     ctx.font = `500 ${fontSize}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
     ctx.textBaseline = 'top';
-    ctx.fillStyle = '#F4F4F7';
+    ctx.fillStyle = this.palette.ink;
 
     const maxLines = Math.max(1, Math.floor((node.height - padding * 2) / lineHeight));
     const words = node.label.split(/\s+/);

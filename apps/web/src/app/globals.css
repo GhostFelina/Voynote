@@ -58,11 +58,77 @@
 }
 
 /* -------------------------------------------------------------------- */
+/* Themes                                                                */
+/* -------------------------------------------------------------------- */
+
+/**
+ * The tokens above are the OLED theme, which is the default and the one the
+ * product is designed around. The two blocks below override them.
+ *
+ * `[data-theme]` is set by a blocking inline script before first paint, so
+ * there is never a flash of the wrong theme — going from a white page to a
+ * black one, in a product whose whole point is a dark canvas, reads as a
+ * broken site rather than as a loading state.
+ */
+
+/* Plain dark: a near-black that is gentler on an LCD and in a lit room. OLED
+   black is deliberately harsher, and better, on the panels it is named for. */
+:root[data-theme='dark'] {
+  --color-void: #0a0a0e;
+  --color-base: #101016;
+  --color-raised: #16161e;
+  --color-overlay: #1d1d27;
+  --color-line: #262632;
+  --color-line-strong: #343442;
+}
+
+/**
+ * Light.
+ *
+ * Not an inversion. The accents are darkened rather than reused, because a
+ * colour tuned for 7:1 contrast against black fails badly against white — the
+ * violet that reads as luminous on `#000` reads as washed-out lilac on paper.
+ * Every value here was chosen against the light background, not derived from
+ * the dark one.
+ */
+:root[data-theme='light'] {
+  --color-void: #fbfbfd;
+  --color-base: #ffffff;
+  --color-raised: #f4f4f7;
+  --color-overlay: #ececf1;
+  --color-line: #e2e2e9;
+  --color-line-strong: #cfcfda;
+
+  --color-ink: #14141b;
+  --color-ink-soft: #4a4a58;
+  --color-ink-dim: #74748a;
+  --color-ink-inverse: #ffffff;
+
+  --color-neuron-violet: #6538e0;
+  --color-neuron-indigo: #3a5bd9;
+  --color-neuron-cyan: #0787a6;
+  --color-neuron-teal: #0d8f7e;
+  --color-neuron-lime: #5c8a10;
+  --color-neuron-amber: #a06b00;
+  --color-neuron-orange: #b45309;
+  --color-neuron-rose: #c2334d;
+  --color-neuron-magenta: #a021b5;
+  --color-neuron-slate: #5b6472;
+
+  --color-ok: #077a55;
+  --color-warn: #a06b00;
+  --color-danger: #c02626;
+  --color-info: #1d5fd0;
+}
+
+/* -------------------------------------------------------------------- */
 /* Base                                                                  */
 /* -------------------------------------------------------------------- */
 
 @layer base {
   :root {
+    /* Overridden per theme by the blocking script, which also sets
+       `style.colorScheme` so form controls and scrollbars match. */
     color-scheme: dark;
     /* Stops iOS Safari inflating text in landscape, which breaks the canvas
        overlay alignment. */
@@ -124,7 +190,7 @@
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3a3a4a;
+    background: color-mix(in oklab, var(--color-line-strong) 70%, var(--color-ink-dim));
     background-clip: content-box;
   }
 }

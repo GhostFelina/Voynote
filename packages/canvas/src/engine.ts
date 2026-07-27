@@ -216,6 +216,7 @@ export class CanvasEngine {
         galaxyDropTarget: this.galaxyDropTarget,
         galaxyLinks: this.galaxyLinks,
         neuralActivity: this.options.neuralActivity !== false,
+        theme: this.options.theme ?? 'oled',
         selection: this.selection,
         hovered: this.hovered,
         focus: this.focus,
