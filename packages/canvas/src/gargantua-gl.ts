@@ -683,20 +683,30 @@ void main() {
     // transparent and the untouched desktop — icons, windows — shows through.
     alpha = max(max(captured, discLum), max(holeZone, lensHalo));
   } else {
-    // VOYNOTE: no porthole.
+    // VOYNOTE: no porthole, but the lensed sky is kept.
     //
-    // BlackHolock paints the influence region 62% opaque even where nothing is
-    // drawn, because there the hole carries its own patch of deep space and
-    // that opacity is what lets the starfield read against the desktop. Here
-    // the board already *has* a sky, drawn everywhere and independent of this
-    // object — so the porthole stopped being a window and became a smoked-glass
-    // disc laid over the stars, visible as a dark halo the width of the whole
+    // BlackHolock paints its whole influence region 62% opaque, because there
+    // the hole carries the only patch of deep space and that opacity is what
+    // lets its starfield read against the desktop. Copying it here laid a sheet
+    // of smoked glass over the board's own sky — a dark halo the width of the
     // influence radius.
     //
-    // The layer is now transparent except where the hole genuinely does
-    // something: captured is the shadow, which must stay opaque so it occludes
-    // the stars behind it, and discLum is the light the disc emits.
-    alpha = max(captured, discLum);
+    // But dropping the sky entirely threw out the thing that makes this
+    // recognisable. Light from behind the hole is *bent*: stars near the
+    // silhouette smear into Einstein arcs and the field visibly magnifies as it
+    // approaches the photon ring. No painted backdrop reproduces that, because
+    // it falls out of the ray march.
+    //
+    // So the sky is admitted, but only close in, where the deflection is strong
+    // enough to be the point. Past ~5 shadow radii the layer goes transparent
+    // and the board's own uniform star field takes over. The overlap is not a
+    // seam to hide — a lens really does concentrate the background it bends, so
+    // stars getting denser and brighter toward the hole is the correct picture.
+    float bgLum   = dot(background, vec3(0.30, 0.59, 0.11));
+    float lensZone = 1.0 - smoothstep(rs * 1.7, rs * 5.2, rPix);
+    float lensedSky = clamp(bgLum * 3.2, 0.0, 1.0) * lensZone;
+
+    alpha = max(max(captured, discLum), lensedSky);
   }
 
   color = mix(color, vec3(0.0), uBlackout);
@@ -745,14 +755,13 @@ export interface GargantuaSettings {
    */
   doppler: number;
   /**
-   * Density of the star field the *shader* paints behind the hole.
+   * Density of the star field the shader bends around the hole.
    *
-   * Zero by default, and that is a change from BlackHolock. There, the hole is
-   * the whole scene and its own sky is the only sky. Here the board has a sky
-   * of its own — see `drawStarfield` — and painting a second one inside the
-   * hole's bounding box produced a bright rectangle of stars around one object
-   * and empty black everywhere else. One sky, drawn everywhere, independent of
-   * the hole.
+   * This is *not* the board's backdrop — that is `skyDensity`, drawn everywhere
+   * and independent of this object. This one exists to be lensed: it is only
+   * composited within about five shadow radii, where the deflection turns stars
+   * into arcs and magnifies the field toward the photon ring. Set it to 0 and
+   * the hole still works, it just stops bending anything.
    */
   starDensity: number;
   /** Accent tint, as a hex colour. Reaches only the cooler outer material. */
@@ -766,7 +775,7 @@ export const DEFAULT_GARGANTUA: GargantuaSettings = {
   discSpeed: 3.1,
   inclination: 8,
   doppler: 0.48,
-  starDensity: 0,
+  starDensity: 1.05,
   accent: '#FF5733',
   intensity: 0.85,
 };

@@ -197,6 +197,15 @@ export function CanvasControls({
                 step={0.01}
                 onChange={(doppler) => onGargantuaChange({ doppler })}
               />
+              {/* The sky the hole bends — distinct from the board's backdrop. */}
+              <Slider
+                label={strings.starDensity}
+                value={gargantua.starDensity}
+                min={0}
+                max={2}
+                step={0.05}
+                onChange={(starDensity) => onGargantuaChange({ starDensity })}
+              />
               <Slider
                 label={strings.lensing}
                 value={gargantua.intensity}
