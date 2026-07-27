@@ -309,6 +309,7 @@ const ru: Messages = {
     statsNeurons: 'нейронов',
     galaxyView: 'Вид галактик',
     newGalaxy: 'Новая галактика',
+    galaxies: 'Галактики',
   },
 
   search: {

@@ -302,6 +302,7 @@ const de: Messages = {
     statsNeurons: 'Neuronen',
     galaxyView: 'Galaxienansicht',
     newGalaxy: 'Neue Galaxie',
+    galaxies: 'Galaxien',
   },
 
   search: {

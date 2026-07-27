@@ -297,6 +297,7 @@ const es: Messages = {
     statsNeurons: 'neuronas',
     galaxyView: 'Vista de galaxias',
     newGalaxy: 'Nueva galaxia',
+    galaxies: 'Galaxias',
   },
 
   search: {

@@ -297,6 +297,7 @@ const zh: Messages = {
     statsNeurons: '神经元',
     galaxyView: '星系视图',
     newGalaxy: '新建星系',
+    galaxies: '星系',
   },
 
   search: {

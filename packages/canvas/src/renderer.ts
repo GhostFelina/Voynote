@@ -69,6 +69,10 @@ export interface RenderOptions {
   reduceMotion: boolean;
   /** Monotonic seconds, drives animation phase. */
   time: number;
+  /** Ids created recently, mapped to the timestamp they appeared. */
+  births: ReadonlyMap<string, number>;
+  /** Current timestamp in the same clock as `births`. */
+  now: number;
 }
 
 export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
@@ -86,6 +90,8 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
   interacting: false,
   reduceMotion: false,
   time: 0,
+  births: new Map(),
+  now: 0,
 };
 
 /**
@@ -345,6 +351,8 @@ export class NeuralRenderer {
     // vanished. Labels go last for the ordinary reason: nothing should cover
     // the name of the region you are looking at.
     this.drawGalaxyOverlay(ctx, viewport, opts, clustered);
+
+    if (opts.births.size > 0) this.drawBirths(ctx, graph, viewport, opts);
 
     if (opts.pendingEdge) this.drawPendingEdge(ctx, opts.pendingEdge, zoom, opts.accentColor);
 
@@ -1927,6 +1935,95 @@ export class NeuralRenderer {
     ctx.restore();
     this.stats.drawCalls++;
     void scale;
+  }
+
+  /**
+   * Birth rings.
+   *
+   * A ring that expands and fades from wherever the new object appeared. Two
+   * details do the work: the radius eases *out*, so it leaps and then settles
+   * rather than growing linearly, and the stroke thins as it grows, so it
+   * reads as a wave losing energy instead of an expanding circle.
+   *
+   * Runs for 900ms. Long enough to follow with your eye across a full screen,
+   * short enough that creating five notes in a row does not turn into a light
+   * show.
+   */
+  private drawBirths(
+    ctx: CanvasRenderingContext2D,
+    graph: Graph,
+    viewport: Viewport,
+    opts: RenderOptions,
+  ): void {
+    if (opts.reduceMotion) return;
+
+    const scale = 1 / viewport.zoom;
+    const DURATION = 900;
+
+    ctx.save();
+    ctx.globalCompositeOperation = this.palette.additive;
+
+    for (const [id, at] of opts.births) {
+      const t = Math.min(1, Math.max(0, (opts.now - at) / DURATION));
+      if (t >= 1) continue;
+
+      // Where is it? A note, or a galaxy.
+      let x: number;
+      let y: number;
+      let color: string;
+      let reach: number;
+
+      const index = graph.index.get(id);
+      if (index !== undefined) {
+        const node = graph.nodes[index]!;
+        x = node.x + node.width / 2;
+        y = node.y + node.height / 2;
+        color = node.color;
+        reach = 120 * scale;
+      } else {
+        const galaxy = opts.galaxies.find((candidate) => candidate.id === id);
+        if (!galaxy) continue;
+        x = galaxy.x;
+        y = galaxy.y;
+        color = galaxy.color;
+        reach = galaxy.radius * 1.15;
+      }
+
+      const eased = 1 - (1 - t) ** 3;
+      const radius = reach * eased;
+      const alpha = (1 - t) ** 1.6;
+
+      ctx.strokeStyle = rgba(color, alpha * 0.85);
+      ctx.lineWidth = Math.max(0.5, (3 - t * 2.6) * scale);
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // A second ring, delayed. One ring is a click target; two read as an
+      // arrival.
+      if (t > 0.18) {
+        const t2 = (t - 0.18) / 0.82;
+        const eased2 = 1 - (1 - t2) ** 3;
+        ctx.strokeStyle = rgba(color, (1 - t2) ** 1.6 * 0.4);
+        ctx.lineWidth = Math.max(0.4, (2 - t2 * 1.7) * scale);
+        ctx.beginPath();
+        ctx.arc(x, y, reach * 0.62 * eased2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // A flash at the origin that fades fastest of all.
+      if (t < 0.5) {
+        const flash = (1 - t / 0.5) ** 2;
+        ctx.fillStyle = rgba(this.palette.spark, flash * 0.9);
+        ctx.beginPath();
+        ctx.arc(x, y, 4 * scale * (1 + flash), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      this.stats.drawCalls += 3;
+    }
+
+    ctx.restore();
   }
 
   /* ---------------------------------------------------------------- */

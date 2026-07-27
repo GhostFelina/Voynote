@@ -302,6 +302,7 @@ const tr: Messages = {
     statsNeurons: 'nöron',
     galaxyView: 'Galaksi görünümü',
     newGalaxy: 'Yeni galaksi',
+    galaxies: 'Galaksiler',
   },
 
   search: {

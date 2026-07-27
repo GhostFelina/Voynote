@@ -300,6 +300,7 @@ const ja: Messages = {
     statsNeurons: 'ニューロン',
     galaxyView: '銀河ビュー',
     newGalaxy: '新しい銀河',
+    galaxies: '銀河',
   },
 
   search: {

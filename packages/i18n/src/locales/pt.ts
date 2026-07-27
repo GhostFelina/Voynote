@@ -299,6 +299,7 @@ const pt: Messages = {
     statsNeurons: 'neurónios',
     galaxyView: 'Vista de galáxias',
     newGalaxy: 'Nova galáxia',
+    galaxies: 'Galáxias',
   },
 
   search: {

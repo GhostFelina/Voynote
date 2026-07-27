@@ -302,6 +302,7 @@ const en = {
     statsNeurons: 'neurons',
     galaxyView: 'Galaxy view',
     newGalaxy: 'New galaxy',
+    galaxies: 'Galaxies',
   },
 
   search: {

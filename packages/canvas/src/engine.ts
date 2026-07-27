@@ -107,6 +107,18 @@ export class CanvasEngine {
   /** Last viewport handed to `onViewportChange`, so it is not spammed. */
   private reportedViewport = { x: 0, y: 0, zoom: 0 };
 
+  /**
+   * Recently created nodes and galaxies, with the time they appeared.
+   *
+   * A note that simply *exists* on the next frame is disorienting — on a board
+   * of a hundred points you cannot tell which one is yours. Announcing the
+   * birth with a brief expanding ring answers "where did it go?" without
+   * needing a toast, and the answer is in the place the answer belongs.
+   *
+   * Entries expire on their own, so this never grows.
+   */
+  private births = new Map<string, number>();
+
   constructor(
     private readonly canvas: HTMLCanvasElement,
     createSurface: (size: number) => Surface,
@@ -144,6 +156,18 @@ export class CanvasEngine {
   resize(cssWidth: number, cssHeight: number, dpr = 1): void {
     this.viewport.resize(cssWidth, cssHeight);
     this.renderer.resize(cssWidth, cssHeight, dpr);
+    this.invalidate();
+  }
+
+  /**
+   * Announce that something was just created, so it arrives visibly.
+   *
+   * Called by the UI right after it adds a note or a galaxy. The renderer
+   * plays a short expanding ring at that position; after `BIRTH_MS` the entry
+   * is dropped and the object draws normally.
+   */
+  announceBirth(id: string): void {
+    this.births.set(id, now());
     this.invalidate();
   }
 
@@ -208,6 +232,14 @@ export class CanvasEngine {
     const animating = this.hasContinuousAnimation && !this.options.reduceMotion;
     if (animating) this.dirty = true;
 
+    // Retire finished birth animations, and keep drawing while any is running.
+    if (this.births.size > 0) {
+      for (const [id, at] of this.births) {
+        if (timestamp - at > BIRTH_MS) this.births.delete(id);
+      }
+      this.dirty = true;
+    }
+
     if (this.dirty) {
       this.dirty = false;
       this.renderer.render(this.graph, this.viewport, {
@@ -217,6 +249,8 @@ export class CanvasEngine {
         galaxyLinks: this.galaxyLinks,
         neuralActivity: this.options.neuralActivity !== false,
         theme: this.options.theme ?? 'oled',
+        births: this.births,
+        now: timestamp,
         selection: this.selection,
         hovered: this.hovered,
         focus: this.focus,
@@ -860,6 +894,9 @@ export class CanvasEngine {
     return this.renderer.stats;
   }
 }
+
+/** How long a birth animation runs, in milliseconds. */
+const BIRTH_MS = 900;
 
 function now(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();

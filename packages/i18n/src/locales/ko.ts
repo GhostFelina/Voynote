@@ -299,6 +299,7 @@ const ko: Messages = {
     statsNeurons: '뉴런',
     galaxyView: '은하 보기',
     newGalaxy: '새 은하',
+    galaxies: '은하',
   },
 
   search: {
