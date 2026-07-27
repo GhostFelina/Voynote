@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { GALAXY_COLORS, NEURON, galaxyCoreFor, stellarForAge } from '@voynote/core';
+import { GALAXY_COLORS, NEURON, coreOf, stellarForAge } from '@voynote/core';
 import type { Galaxy, GalaxyCore, Note } from '@voynote/core';
 
 /**
@@ -497,7 +497,7 @@ function GalaxyList({
 
 /** A galaxy's mark: its colour, ringed the way its core is drawn. */
 function GalaxyGlyph({ galaxy }: { galaxy: Galaxy }) {
-  const core = galaxyCoreFor(galaxy.id);
+  const core = coreOf(galaxy);
   return (
     <span
       className="grid h-5 w-5 shrink-0 place-items-center rounded-full"
@@ -900,7 +900,7 @@ function GalaxySettings({
         <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
           {strings.core}
         </span>
-        <span className="text-[12.5px] text-ink-soft">{coreNames[galaxyCoreFor(galaxy.id)]}</span>
+        <span className="text-[12.5px] text-ink-soft">{coreNames[coreOf(galaxy)]}</span>
       </div>
 
       <div className="mt-3 flex items-center gap-2">

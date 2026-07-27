@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { DEFAULT_GARGANTUA, type CanvasEngine, type GargantuaSettings } from '@voynote/canvas';
+import { DEFAULT_GARGANTUA, type CanvasEngine } from '@voynote/canvas';
 import {
   galaxyAt,
   nextGalaxyStyle,
@@ -13,14 +13,10 @@ import {
 } from '@voynote/core';
 import type { Edge, Galaxy, HitTarget, Note, Point } from '@voynote/core';
 
+import { usePersistentAppearance } from '~/lib/appearance';
 import { buildDemoBoard } from '~/lib/demo-data';
 
-import {
-  CanvasControls,
-  DEFAULT_FIELD,
-  type CanvasControlStrings,
-  type FieldSettings,
-} from './canvas-controls';
+import { CanvasControls, DEFAULT_FIELD, type CanvasControlStrings } from './canvas-controls';
 import { ContextMenu, type MenuItem } from './context-menu';
 import { GargantuaLayerView } from './gargantua-layer';
 import { NeuralCanvas } from './neural-canvas';
@@ -88,9 +84,13 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   const [menu, setMenu] = useState<{ x: number; y: number; target: HitTarget } | null>(null);
 
   // How loud the field is drawn. Kept in state so the sliders re-render only
-  // the options object, not the board.
-  const [field, setField] = useState<FieldSettings>(DEFAULT_FIELD);
-  const [gargantua, setGargantua] = useState<GargantuaSettings>(DEFAULT_GARGANTUA);
+  // the options object, not the board — and kept in storage so a refresh does
+  // not throw the grade away (see `lib/appearance`).
+  const [field, patchField, resetField] = usePersistentAppearance('field', DEFAULT_FIELD);
+  const [gargantua, patchGargantua, resetGargantua] = usePersistentAppearance(
+    'gargantua',
+    DEFAULT_GARGANTUA,
+  );
 
   const options = useMemo(
     () => ({
@@ -623,14 +623,14 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
         <CanvasControls
           strings={strings}
           field={field}
-          onFieldChange={(patch) => setField((current) => ({ ...current, ...patch }))}
+          onFieldChange={patchField}
           gargantua={gargantua}
-          onGargantuaChange={(patch) => setGargantua((current) => ({ ...current, ...patch }))}
+          onGargantuaChange={patchGargantua}
           galaxies={liveGalaxies}
           onUpdateGalaxy={updateGalaxy}
           onReset={() => {
-            setField(DEFAULT_FIELD);
-            setGargantua(DEFAULT_GARGANTUA);
+            resetField();
+            resetGargantua();
             engine.current?.resetGargantuaPosition();
           }}
         />
