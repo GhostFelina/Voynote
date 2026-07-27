@@ -21,6 +21,37 @@ import type { Edge, Galaxy, Note } from '@voynote/core';
 
 const NOW = '2026-01-01T00:00:00.000Z';
 
+/**
+ * When each demo note was last touched.
+ *
+ * Stars are coloured by age — white when fresh, cooling through amber into a
+ * red giant as a note goes untouched — so a board where every note carries the
+ * same timestamp renders as one flat colour and demonstrates nothing. Worse, a
+ * *fixed* timestamp means the whole demo drifts redder every month it is left
+ * up, and eventually the board is uniformly dead.
+ *
+ * So ages are generated relative to the moment the board is built, and spread
+ * with a cubic bias toward the recent end. That is the shape a real board has:
+ * a lot of things you touched this week, a long tail you have not opened in a
+ * year, and the tail is exactly what the colour is there to show you.
+ */
+function ageFor(index: number, total: number): string {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  // Golden-ratio stepping rather than `index / total`, so neighbouring notes in
+  // a cluster differ in age instead of forming a visible gradient along the
+  // spiral they were placed on.
+  const spread = ((index * 0.6180339887) % 1 + 1) % 1;
+  const days = spread ** 3 * 620;
+
+  // A deterministic wobble, so two notes at the same point in the sequence do
+  // not land on precisely the same hour.
+  const jitter = ((index * 37) % 19) / 19 - 0.5;
+
+  void total;
+  return new Date(Date.now() - (days + jitter * 4) * DAY).toISOString();
+}
+
 type Shape = 'capsule' | 'rect' | 'circle' | 'diamond' | 'hexagon' | 'sticky';
 
 interface Seed {
@@ -412,7 +443,7 @@ export function buildDemoBoard(count?: number): DemoBoard {
         assetMime: null,
         assetBytes: null,
         createdAt: NOW,
-        updatedAt: NOW,
+        updatedAt: ageFor(notes.length, 0),
         deletedAt: null,
         rev: 1,
       });

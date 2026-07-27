@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { CanvasEngine } from '@voynote/canvas';
+import { DEFAULT_GARGANTUA, type CanvasEngine, type GargantuaSettings } from '@voynote/canvas';
 import {
   galaxyAt,
   nextGalaxyStyle,
@@ -15,6 +15,8 @@ import type { Edge, Galaxy, Note, Point } from '@voynote/core';
 
 import { buildDemoBoard } from '~/lib/demo-data';
 
+import { CanvasControls, type CanvasControlStrings, type FieldSettings } from './canvas-controls';
+import { GargantuaLayerView } from './gargantua-layer';
 import { NeuralCanvas } from './neural-canvas';
 import { NotePanel, type NotePanelStrings } from './note-panel';
 
@@ -31,6 +33,14 @@ import { NotePanel, type NotePanelStrings } from './note-panel';
  * Below `lg` the split collapses: on a phone the canvas is the whole screen
  * and the panel slides over it, because 25% of 390px is not a text editor.
  *
+ * ### The two halves are one selection
+ *
+ * Hovering a star on the canvas highlights its row in the panel and scrolls it
+ * into view; hovering a row lights the star. Choosing either raises a reticle
+ * on the canvas and moves the camera. Neither side owns this — the state lives
+ * here, and both sides are views of it. That is the whole reason this component
+ * exists rather than the panel and the canvas talking to each other.
+ *
  * ### Where the state lives
  *
  * Here, in React — and *only* here. The engine holds its own copy for
@@ -40,17 +50,18 @@ import { NotePanel, type NotePanelStrings } from './note-panel';
  * memoisation would save it.
  */
 
-export interface WorkspaceStrings extends NotePanelStrings {
+export interface WorkspaceStrings extends NotePanelStrings, CanvasControlStrings {
   canvasLabel: string;
   zoomIn: string;
   zoomOut: string;
   fit: string;
   galaxyView: string;
+  trashHint: string;
   /** Carries `{visible}` and `{total}`. */
   drawnTemplate: string;
 }
 
-export function Workspace({ strings }: { strings: WorkspaceStrings }) {
+export function Workspace({ strings, locale }: { strings: WorkspaceStrings; locale: string }) {
   const engine = useRef<CanvasEngine | null>(null);
 
   const initial = useMemo(() => buildDemoBoard(), []);
@@ -60,8 +71,14 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
 
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [selectedGalaxyId, setSelectedGalaxyId] = useState<string | null>(null);
+  const [hoveredNoteId, setHoveredNoteId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [panelOpen, setPanelOpen] = useState(false);
+
+  // How loud the field is drawn. Kept in state so the sliders re-render only
+  // the options object, not the board.
+  const [field, setField] = useState<FieldSettings>({ glowStrength: 1, linkStrength: 1 });
+  const [gargantua, setGargantua] = useState<GargantuaSettings>(DEFAULT_GARGANTUA);
 
   const options = useMemo(
     () => ({
@@ -70,8 +87,10 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
       physicsEnabled: false,
       snapToGrid: false,
       neuralActivity: true,
+      glowStrength: field.glowStrength,
+      linkStrength: field.linkStrength,
     }),
-    [],
+    [field.glowStrength, field.linkStrength],
   );
 
   /* ---------------------------------------------------------------- */
@@ -97,15 +116,6 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
 
     handle = requestAnimationFrame(attempt);
     return () => cancelAnimationFrame(handle);
-  }, []);
-
-  // Sampled rather than pushed: the initial programmatic framing lands in the
-  // same frame the engine starts, and a pushed readout can latch at its default.
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setZoom(engine.current?.viewport.zoom ?? 1);
-    }, 500);
-    return () => window.clearInterval(id);
   }, []);
 
   /* ---------------------------------------------------------------- */
@@ -142,6 +152,7 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
         position = { x: centre.x - size.width / 2, y: centre.y - size.height / 2 };
       }
 
+      const now = new Date().toISOString();
       const note: Note = {
         ...template,
         id,
@@ -161,8 +172,8 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
           glow: stellarForId(id),
           intensity: 1,
         },
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       };
 
       setNotes((current) => [...current, note]);
@@ -238,19 +249,88 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
   const deleteNote = useCallback((id: string) => {
     // Soft delete, matching the database. The 30-day restore window in the
     // product is only real if the client deletes the same way the server does.
+    const at = new Date().toISOString();
     setNotes((current) =>
-      current.map((note) =>
-        note.id === id ? { ...note, deletedAt: new Date().toISOString() } : note,
-      ),
+      current.map((note) => (note.id === id ? { ...note, deletedAt: at } : note)),
     );
     setEdges((current) =>
       current.map((edge) =>
-        edge.sourceId === id || edge.targetId === id
-          ? { ...edge, deletedAt: new Date().toISOString() }
-          : edge,
+        edge.sourceId === id || edge.targetId === id ? { ...edge, deletedAt: at } : edge,
       ),
     );
     setSelectedNoteId(null);
+  }, []);
+
+  /** Notes dropped into Gargantua. Same soft delete, reached a different way. */
+  const destroyNotes = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    const doomed = new Set(ids);
+    const at = new Date().toISOString();
+
+    setNotes((current) =>
+      current.map((note) => (doomed.has(note.id) ? { ...note, deletedAt: at } : note)),
+    );
+    setEdges((current) =>
+      current.map((edge) =>
+        doomed.has(edge.sourceId) || doomed.has(edge.targetId) ? { ...edge, deletedAt: at } : edge,
+      ),
+    );
+    setSelectedNoteId((current) => (current && doomed.has(current) ? null : current));
+  }, []);
+
+  /** Move a note into another galaxy from the panel, rather than by dragging. */
+  const moveNote = useCallback(
+    (noteId: string, galaxyId: string | null) => {
+      setNotes((current) => {
+        const galaxy = galaxyId ? galaxies.find((g) => g.id === galaxyId) : null;
+        const members = galaxy
+          ? current.filter((note) => note.galaxyId === galaxy.id && !note.deletedAt).length
+          : 0;
+        // Placed on the galaxy's ring rather than left at its old coordinates,
+        // which would leave it visually inside the galaxy it just left.
+        const position = galaxy
+          ? placeInGalaxy(galaxy, members, { width: 250, height: 140 })
+          : null;
+
+        return current.map((note) =>
+          note.id === noteId
+            ? {
+                ...note,
+                galaxyId,
+                ...(position ? { x: position.x, y: position.y } : {}),
+                updatedAt: new Date().toISOString(),
+                rev: note.rev + 1,
+              }
+            : note,
+        );
+      });
+
+      requestAnimationFrame(() => engine.current?.setLocator(noteId));
+    },
+    [galaxies],
+  );
+
+  const updateGalaxy = useCallback((id: string, patch: Partial<Galaxy>) => {
+    setGalaxies((current) =>
+      current.map((galaxy) =>
+        galaxy.id === id
+          ? { ...galaxy, ...patch, updatedAt: new Date().toISOString(), rev: galaxy.rev + 1 }
+          : galaxy,
+      ),
+    );
+  }, []);
+
+  const deleteGalaxy = useCallback((id: string) => {
+    const at = new Date().toISOString();
+    setGalaxies((current) =>
+      current.map((galaxy) => (galaxy.id === id ? { ...galaxy, deletedAt: at } : galaxy)),
+    );
+    // The notes survive — they simply stop belonging anywhere. Deleting a
+    // folder should never be a way to lose writing by accident.
+    setNotes((current) =>
+      current.map((note) => (note.galaxyId === id ? { ...note, galaxyId: null } : note)),
+    );
+    setSelectedGalaxyId(null);
   }, []);
 
   const handleNodeMove = useCallback((moves: Array<{ id: string; x: number; y: number }>) => {
@@ -274,6 +354,15 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
       });
     },
     [],
+  );
+
+  const handleGalaxyMove = useCallback(
+    (galaxyId: string, x: number, y: number) => {
+      // `isPinned` is what stops the next measurement dragging the galaxy back
+      // to the centre of mass of its notes.
+      updateGalaxy(galaxyId, { x, y, isPinned: true });
+    },
+    [updateGalaxy],
   );
 
   const handleEdgeCreate = useCallback((sourceId: string, targetId: string) => {
@@ -304,7 +393,7 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
     (world: Point) => {
       createNote(galaxyAt(world, galaxies)?.id ?? null, world);
     },
-    [createGalaxy, createNote, galaxies],
+    [createNote, galaxies],
   );
 
   const handleSelectionChange = useCallback((ids: string[]) => {
@@ -312,26 +401,62 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
     if (ids.length > 0) setPanelOpen(true);
   }, []);
 
-  // Selecting a note in the panel should move the camera to it, otherwise the
-  // two halves of the screen are showing unrelated things.
+  /* ---------------------------------------------------------------- */
+  /* Keeping the two halves in agreement                               */
+  /* ---------------------------------------------------------------- */
+
+  /** A star was clicked on the canvas: show it in the panel too. */
+  const handleNodeActivate = useCallback((id: string | null) => {
+    if (!id) return;
+    setSelectedNoteId(id);
+    setPanelOpen(true);
+  }, []);
+
+  /**
+   * Hovering, in either direction.
+   *
+   * The engine reports pointer moves over stars; the panel reports pointer
+   * moves over rows. Both land here, and both sides read the result — so the
+   * highlight is always on the same object no matter which side caused it.
+   */
+  const handleHoverFromCanvas = useCallback((id: string | null) => {
+    setHoveredNoteId(id);
+  }, []);
+
+  const handleHoverFromPanel = useCallback((id: string | null) => {
+    setHoveredNoteId(id);
+    engine.current?.setHovered(id);
+  }, []);
+
+  // Selecting a note in the panel moves the camera to it and raises a reticle,
+  // otherwise the two halves of the screen are showing unrelated things.
   const selectNote = useCallback((id: string | null) => {
     setSelectedNoteId(id);
     if (id) {
       engine.current?.setSelection([id]);
-      engine.current?.focusNode(id, true);
+      engine.current?.setLocator(id, true);
     } else {
       engine.current?.setSelection([]);
+      engine.current?.setLocator(null);
     }
   }, []);
 
   const selectGalaxy = useCallback((id: string | null) => {
     setSelectedGalaxyId(id);
     setSelectedNoteId(null);
-    if (id) engine.current?.zoomToGalaxy(id, true);
-    else engine.current?.fitToGalaxies(true);
+    if (id) {
+      engine.current?.setLocator(id, true);
+    } else {
+      engine.current?.setLocator(null);
+      engine.current?.fitToGalaxies(true);
+    }
   }, []);
 
   const liveNotes = useMemo(() => notes.filter((note) => !note.deletedAt), [notes]);
+  const liveGalaxies = useMemo(
+    () => galaxies.filter((galaxy) => !galaxy.deletedAt),
+    [galaxies],
+  );
 
   return (
     <div className="flex h-[calc(100dvh-4rem)] w-full overflow-hidden bg-void">
@@ -342,7 +467,7 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
         <NeuralCanvas
           notes={liveNotes}
           edges={edges}
-          galaxies={galaxies}
+          galaxies={liveGalaxies}
           options={options}
           className="h-full w-full"
           ariaLabel={strings.canvasLabel}
@@ -353,9 +478,30 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
           onNodeMove={handleNodeMove}
           onEdgeCreate={handleEdgeCreate}
           onNodeOpen={selectNote}
+          onNodeActivate={handleNodeActivate}
+          onHoverChange={handleHoverFromCanvas}
+          onNotesDestroyed={destroyNotes}
           onCanvasDoubleClick={handleCanvasDoubleClick}
           onGalaxyChange={handleGalaxyChange}
+          onGalaxyMove={handleGalaxyMove}
           onGalaxyOpen={(id) => setSelectedGalaxyId(id)}
+          onZoomChange={setZoom}
+        />
+
+        {/* Gargantua is ray-traced in WebGL over the 2D board — see the layer. */}
+        <GargantuaLayerView engineRef={engine} settings={gargantua} />
+
+        <CanvasControls
+          strings={strings}
+          field={field}
+          onFieldChange={(patch) => setField((current) => ({ ...current, ...patch }))}
+          gargantua={gargantua}
+          onGargantuaChange={(patch) => setGargantua((current) => ({ ...current, ...patch }))}
+          onReset={() => {
+            setField({ glowStrength: 1, linkStrength: 1 });
+            setGargantua(DEFAULT_GARGANTUA);
+            engine.current?.resetGargantuaPosition();
+          }}
         />
 
         {/* Camera controls, bottom left so they never sit under the panel. */}
@@ -376,10 +522,11 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
           </IconButton>
         </div>
 
-        <p className="pointer-events-none absolute bottom-4 right-4 font-mono text-[11px] text-ink-dim">
+        <p className="pointer-events-none absolute bottom-4 right-4 max-w-[18rem] text-right font-mono text-[11px] leading-relaxed text-ink-dim">
           {strings.drawnTemplate
             .replace('{visible}', String(liveNotes.length))
             .replace('{total}', String(liveNotes.length))}
+          <span className="mt-1 block opacity-70">{strings.trashHint}</span>
         </p>
 
         {/* On a phone the panel is hidden until asked for; 25% of 390px is not
@@ -403,16 +550,22 @@ export function Workspace({ strings }: { strings: WorkspaceStrings }) {
       >
         <NotePanel
           strings={strings}
+          locale={locale}
           notes={notes}
-          galaxies={galaxies}
+          galaxies={liveGalaxies}
           selectedNoteId={selectedNoteId}
           selectedGalaxyId={selectedGalaxyId}
+          hoveredNoteId={hoveredNoteId}
+          onHoverNote={handleHoverFromPanel}
           onSelectNote={selectNote}
           onSelectGalaxy={selectGalaxy}
           onChangeNote={changeNote}
           onCreateNote={createNote}
           onCreateGalaxy={createGalaxy}
           onDeleteNote={deleteNote}
+          onMoveNote={moveNote}
+          onUpdateGalaxy={updateGalaxy}
+          onDeleteGalaxy={deleteGalaxy}
         />
       </div>
 

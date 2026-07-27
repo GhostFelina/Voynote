@@ -1,0 +1,146 @@
+'use client';
+
+import { useEffect, useRef } from 'react';
+
+import {
+  GARGANTUA_INFLUENCE,
+  GargantuaLayer,
+  type CanvasEngine,
+  type GargantuaSettings,
+} from '@voynote/canvas';
+
+/**
+ * The WebGL layer that draws Gargantua over the board.
+ *
+ * The rest of the canvas is Canvas2D, and Gargantua is the one object that
+ * genuinely cannot be: its shadow, photon ring and the disc lensed up over the
+ * top of the hole all fall out of integrating photon geodesics per pixel. So it
+ * gets its own context, floating above the 2D canvas and below the interface.
+ *
+ * ### Why it is not full-screen
+ *
+ * Forty ray-march steps per pixel is by far the most expensive thing on this
+ * page — running it across a whole 2× display would cost more than the entire
+ * rest of the board put together. Instead the canvas element is sized and
+ * positioned to Gargantua's influence box, intersected with the viewport, and
+ * removed entirely when the hole is off screen. Travel away from it and the
+ * cost goes to zero; sit next to it and you are shading a few hundred pixels
+ * across, not a few million.
+ *
+ * ### Why it drives its own loop
+ *
+ * The 2D engine idles when nothing changes, and it should keep idling — but the
+ * disc has to keep turning. Rather than forcing the whole board awake at 60fps
+ * for one object, this layer animates itself at 30, and only while the hole is
+ * actually on screen.
+ */
+export function GargantuaLayerView({
+  engineRef,
+  settings,
+  className,
+}: {
+  engineRef: React.RefObject<CanvasEngine | null>;
+  settings: GargantuaSettings;
+  className?: string;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Read through a ref so turning a slider re-grades the next frame instead of
+  // tearing down the GL context and recompiling the shader.
+  const grade = useRef(settings);
+  grade.current = settings;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const layer = new GargantuaLayer(canvas);
+    if (!layer.supported) {
+      // No WebGL2. The Canvas2D renderer keeps its own approximation, so the
+      // hole is still there — it simply is not ray-traced.
+      canvas.style.display = 'none';
+      return;
+    }
+
+    const engine = engineRef.current;
+    engine?.setOptions({ gargantuaExternal: true });
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const start = performance.now();
+    let handle = 0;
+    let lastDraw = 0;
+
+    const frame = (now: number) => {
+      handle = requestAnimationFrame(frame);
+
+      // 30fps. The disc turns slowly enough that nobody can tell, and this is
+      // the most expensive shader on the page.
+      if (now - lastDraw < 32) return;
+      lastDraw = now;
+
+      const instance = engineRef.current;
+      const hole = instance?.getGargantua();
+      if (!instance || !hole) {
+        canvas.style.display = 'none';
+        return;
+      }
+
+      const viewport = instance.viewport;
+      const centre = viewport.toScreen(hole.x, hole.y);
+      const radius = hole.radius * viewport.zoom;
+      const reach = radius * GARGANTUA_INFLUENCE;
+
+      // Intersect the influence box with the viewport. Everything outside is
+      // transparent anyway, so shading it would be pure waste.
+      const left = Math.max(0, Math.floor(centre.x - reach));
+      const top = Math.max(0, Math.floor(centre.y - reach));
+      const right = Math.min(viewport.width, Math.ceil(centre.x + reach));
+      const bottom = Math.min(viewport.height, Math.ceil(centre.y + reach));
+
+      const width = right - left;
+      const height = bottom - top;
+
+      // Off screen, or shrunk past the point of being a picture of anything.
+      if (width <= 2 || height <= 2 || radius < 0.4) {
+        canvas.style.display = 'none';
+        return;
+      }
+
+      canvas.style.display = 'block';
+      canvas.style.left = `${left}px`;
+      canvas.style.top = `${top}px`;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+
+      layer.render(width, height, window.devicePixelRatio || 1, {
+        // The shader's centre is relative to this box, not to the page.
+        centerX: centre.x - left,
+        centerY: centre.y - top,
+        radius,
+        time: (now - start) / 1000,
+        // Flare while a note is being dragged in, so the target announces that
+        // releasing here destroys something.
+        armed: instance.isTrashArmed(),
+        reduceMotion,
+        settings: grade.current,
+      });
+    };
+
+    handle = requestAnimationFrame(frame);
+
+    return () => {
+      cancelAnimationFrame(handle);
+      layer.dispose();
+      engineRef.current?.setOptions({ gargantuaExternal: false });
+    };
+  }, [engineRef]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className={className}
+      style={{ position: 'absolute', pointerEvents: 'none', display: 'none' }}
+    />
+  );
+}

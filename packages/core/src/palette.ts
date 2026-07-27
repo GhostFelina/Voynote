@@ -87,6 +87,97 @@ export const STELLAR = [
  */
 const STELLAR_WEIGHTS = [0.45, 0.66, 0.8, 0.855, 0.9, 0.94, 0.97, 1] as const;
 
+/* ------------------------------------------------------------------ */
+/* Stellar ageing                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * How a note ages, expressed as a dying star.
+ *
+ * A note you touched this morning burns white. One you have not opened in a
+ * year has swollen into a red giant. This is the one piece of the interface
+ * that reports *neglect*, and it has to do it without a badge, a number or a
+ * sort order — the board should simply look colder in the places you have
+ * stopped thinking.
+ *
+ * The sequence follows real stellar evolution, which is why it reads as decay
+ * rather than as an arbitrary heat map: a main-sequence star burns white-hot,
+ * exhausts its hydrogen, cools through yellow and amber, and expands into a
+ * red giant as it dies. Colour and *size* move together — the swell is what
+ * makes an old note look bloated and spent rather than merely tinted.
+ */
+export interface StellarAge {
+  /** Colour of the star's light at this age. */
+  color: string;
+  /** 0 = newly written, 1 = fully collapsed. Drives dimming. */
+  decay: number;
+  /** Radius multiplier. Dying stars expand — a red giant is enormous and faint. */
+  swell: number;
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/**
+ * Stops along the sequence, as (elapsed since last edit → colour).
+ *
+ * Interpolated rather than switched, so a note does not visibly jump from one
+ * bucket to the next while you are looking at it. The stops bunch up early
+ * because the first week of a note's life is when you actually care about the
+ * difference; after a year everything is equally cold.
+ */
+const AGE_STOPS: ReadonlyArray<{ at: number; color: string }> = [
+  { at: 0, color: '#FFFFFF' }, // just written — white hot
+  { at: 3 * DAY, color: '#FFF6E2' }, // still warm
+  { at: 14 * DAY, color: '#FFE7A8' }, // yellow
+  { at: 45 * DAY, color: '#FFC46B' }, // amber
+  { at: 120 * DAY, color: '#FF9A4D' }, // orange
+  { at: 240 * DAY, color: '#F4693C' }, // orange-red
+  { at: 540 * DAY, color: '#D93A2B' }, // red giant
+];
+
+/**
+ * Where a note sits on the sequence.
+ *
+ * `updatedAt` rather than `createdAt`: the question this answers is "have you
+ * thought about this lately", and editing a five-year-old note makes it new
+ * again. Anything unparseable is treated as brand new, because showing a
+ * stranger's board as uniformly dead on a clock skew would be worse than
+ * showing it as uniformly fresh.
+ */
+export function stellarForAge(updatedAt: string | number | Date, now: number = Date.now()): StellarAge {
+  const touched =
+    typeof updatedAt === 'number'
+      ? updatedAt
+      : updatedAt instanceof Date
+        ? updatedAt.getTime()
+        : Date.parse(updatedAt);
+
+  if (!Number.isFinite(touched)) return { color: AGE_STOPS[0]!.color, decay: 0, swell: 1 };
+
+  const elapsed = Math.max(0, now - touched);
+  const last = AGE_STOPS[AGE_STOPS.length - 1]!;
+
+  let color = last.color;
+  for (let i = 1; i < AGE_STOPS.length; i++) {
+    const previous = AGE_STOPS[i - 1]!;
+    const current = AGE_STOPS[i]!;
+    if (elapsed <= current.at) {
+      const span = current.at - previous.at;
+      const t = span <= 0 ? 1 : (elapsed - previous.at) / span;
+      color = mix(previous.color, current.color, t);
+      break;
+    }
+  }
+
+  // Decay is measured on a log scale, so the first week moves it visibly and
+  // the difference between two and three years does not.
+  const decay = Math.min(1, Math.log10(1 + elapsed / DAY) / Math.log10(1 + 540));
+
+  return { color, decay, swell: 1 + decay * 0.55 };
+}
+
 /**
  * A stable star colour for an id.
  *

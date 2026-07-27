@@ -22,6 +22,40 @@ import type { GraphNode, Point } from './types.js';
 export const GALAXY_SHAPES = ['spiral', 'elliptical', 'cluster', 'nebula'] as const;
 export type GalaxyShape = (typeof GALAXY_SHAPES)[number];
 
+/**
+ * What sits at a galaxy's centre.
+ *
+ * Every galaxy having the same black hole made the board read as wallpaper on
+ * repeat: nine identical dark dots, and the eye stopped believing any of them.
+ * Giving the centres different physics is what turns a pattern into a *place* —
+ * you start recognising a region by its core the way you recognise a
+ * constellation by its brightest star.
+ *
+ *  - `blackhole` — event horizon, accretion disc, photon ring. Subtracts light.
+ *  - `sun`       — a bright stellar core with a corona. Emits it.
+ *  - `pulsar`    — a tiny fierce point sweeping two beams.
+ *  - `binary`    — two cores orbiting a common centre of mass.
+ */
+export const GALAXY_CORES = ['blackhole', 'sun', 'pulsar', 'binary'] as const;
+export type GalaxyCore = (typeof GALAXY_CORES)[number];
+
+/**
+ * Which core a galaxy has.
+ *
+ * Derived from the id rather than stored, so it is stable forever, identical on
+ * every device, and costs no schema change. Hashing the id (rather than
+ * cycling an index) means inserting or deleting a galaxy never reshuffles what
+ * its neighbours look like.
+ */
+export function galaxyCoreFor(galaxyId: string): GalaxyCore {
+  let hash = 2166136261;
+  for (let i = 0; i < galaxyId.length; i++) {
+    hash ^= galaxyId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return GALAXY_CORES[(hash >>> 0) % GALAXY_CORES.length]!;
+}
+
 export interface Galaxy {
   id: string;
   boardId: string;
@@ -44,6 +78,15 @@ export interface Galaxy {
   /** Rotation of the drawn arms, in radians. Cosmetic. */
   rotation: number;
   isCollapsed: boolean;
+  /**
+   * The user placed this galaxy by hand.
+   *
+   * A galaxy's centre normally follows the centre of mass of its notes, which
+   * is right until someone deliberately drags the galaxy somewhere — at which
+   * point the next measurement would snap it straight back. Pinning says "this
+   * position is a decision, not a derivation".
+   */
+  isPinned?: boolean;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -124,6 +167,69 @@ export function measureGalaxy(
     dominantColor: brightest.color,
   };
 }
+
+/**
+ * Shrink galaxy radii until no two discs intersect.
+ *
+ * A galaxy's radius is measured from its members, and members are free to
+ * wander, so nothing stops two regions from growing into each other. When they
+ * do, the result is not "two overlapping circles" — it is one bright smear with
+ * two labels and two cores sitting inside it, and the entire point of the
+ * galaxy view is gone. The screenshot of the old build showed exactly that.
+ *
+ * The fix is to treat the measured radius as a *wish* and the gap between
+ * centres as the hard constraint. For every intersecting pair, both radii are
+ * scaled down by the same factor until they meet with a margin between them.
+ * Scaling both — rather than shrinking whichever is larger — keeps the relative
+ * sizes intact, so a galaxy with forty notes still reads as bigger than one
+ * with six.
+ *
+ * Positions are deliberately **not** moved. A galaxy sits where its notes are;
+ * pushing the disc away from its own contents to make room would be a worse lie
+ * than drawing it slightly small.
+ *
+ * Runs on data change, never per frame. O(n²) over galaxies, which is fine —
+ * a board with enough galaxies for that to matter is unreadable for other
+ * reasons long before this shows up in a profile.
+ */
+export function separateGalaxies<T extends { id: string; x: number; y: number; radius: number }>(
+  galaxies: readonly T[],
+  /** Fraction of the gap left empty between two rims. */
+  margin = 0.12,
+): T[] {
+  const result = galaxies.map((galaxy) => ({ ...galaxy }));
+
+  for (let i = 0; i < result.length; i++) {
+    for (let j = i + 1; j < result.length; j++) {
+      const a = result[i]!;
+      const b = result[j]!;
+
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      // Concentric centres cannot be separated by shrinking; leave them be
+      // rather than dividing by zero.
+      if (distance <= 0) continue;
+
+      const wanted = a.radius + b.radius;
+      const allowed = distance * (1 - margin);
+      if (wanted <= allowed) continue;
+
+      const scale = allowed / wanted;
+      a.radius = Math.max(MIN_VISIBLE_RADIUS, a.radius * scale);
+      b.radius = Math.max(MIN_VISIBLE_RADIUS, b.radius * scale);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Floor for a squeezed galaxy.
+ *
+ * Below this a galaxy is a dot with a name floating over it, which is less
+ * useful than a slightly overlapping disc. Crowded boards hit this and accept
+ * a little contact rather than vanishing.
+ */
+const MIN_VISIBLE_RADIUS = 90;
 
 /** Group nodes by galaxy. Unassigned nodes land under the `null` key. */
 export function groupByGalaxy(

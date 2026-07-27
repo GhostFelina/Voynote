@@ -20,8 +20,8 @@
  *     one notch. Nobody can read text that is moving, and the frame budget is
  *     better spent staying at 60 fps.
  */
-import { CANVAS, anchorPoint, bezierPoint, edgeCurve } from '@voynote/core';
-import type { Galaxy, Graph, GraphEdge, GraphNode, Point } from '@voynote/core';
+import { CANVAS, anchorPoint, bezierPoint, edgeCurve, galaxyCoreFor } from '@voynote/core';
+import type { Galaxy, GalaxyCore, Graph, GraphEdge, GraphNode, Point } from '@voynote/core';
 
 import { GlowCache, StarCache, parseColor, rgba } from './glow';
 import type { Viewport } from './viewport';
@@ -55,6 +55,21 @@ export interface RenderOptions {
   galaxyLinks: ReadonlyArray<{ a: string; b: string; weight: number }>;
   /** Fire signals along synapses. Off under reduced motion. */
   neuralActivity: boolean;
+  /**
+   * How loudly connections are drawn, 0–1.
+   *
+   * User-facing: some people read the graph through its links and want them
+   * bright, others find anything but the neurons a distraction. At 0 the
+   * synapses disappear entirely and the board is a pure star field.
+   */
+  linkStrength: number;
+  /** Multiplier on every neuron's halo, so the field can be dimmed or blown out. */
+  glowStrength: number;
+  /**
+   * Gargantua is being painted by the WebGL layer, so the 2D fallback should
+   * stand down. Two of them drawn at once is a bright mess.
+   */
+  gargantuaExternal: boolean;
   /** Ids currently selected. */
   selection: ReadonlySet<string>;
   /** Id under the cursor, if any. */
@@ -73,6 +88,24 @@ export interface RenderOptions {
   births: ReadonlyMap<string, number>;
   /** Current timestamp in the same clock as `births`. */
   now: number;
+  /**
+   * The supermassive black hole that doubles as the wastebasket.
+   *
+   * Positioned in world space far out past the galaxies. `null` hides it
+   * entirely, which is what the marketing hero wants.
+   */
+  gargantua: { x: number; y: number; radius: number } | null;
+  /** A note is being dragged over Gargantua and would be destroyed on release. */
+  trashArmed: boolean;
+  /**
+   * What the panel just selected, and when.
+   *
+   * Drives the reticle that answers "which one of these hundred points is the
+   * row I clicked". Expires on its own.
+   */
+  locator: { id: string; at: number } | null;
+  /** The single note whose card is open. Clicking a star sets this. */
+  openCardId: string | null;
 }
 
 export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
@@ -83,6 +116,9 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
   galaxyDropTarget: null,
   galaxyLinks: [],
   neuralActivity: true,
+  linkStrength: 1,
+  glowStrength: 1,
+  gargantuaExternal: false,
   selection: new Set(),
   hovered: null,
   focus: null,
@@ -92,6 +128,10 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
   time: 0,
   births: new Map(),
   now: 0,
+  gargantua: null,
+  trashArmed: false,
+  locator: null,
+  openCardId: null,
 };
 
 /**
@@ -253,6 +293,26 @@ export class NeuralRenderer {
    */
   private nebulaSprites: Surface[] = [];
 
+  /**
+   * Pre-rendered galactic cores, keyed by kind, colour and bucketed size.
+   *
+   * Each core used to build two or three `createRadialGradient` objects per
+   * galaxy per frame — eighteen throwaway gradients a frame on a nine-galaxy
+   * board, before anything was actually drawn. They only change when the
+   * galaxy does, so they are sprites like everything else.
+   */
+  private coreCache = new Map<string, Surface>();
+
+  /**
+   * Letterspaced label layouts, keyed by text.
+   *
+   * `drawGalaxyLabel` measures every character to place it by hand, and it did
+   * so twice per character per galaxy per frame — roughly two hundred
+   * `measureText` calls a frame purely to re-derive a constant. The advance
+   * widths depend only on the string and the font, so they are measured once.
+   */
+  private labelLayouts = new Map<string, { offsets: number[]; width: number }>();
+
   /** Kept so caches can be rebuilt on demand. */
   private readonly createSurface: (size: number) => Surface;
 
@@ -321,7 +381,6 @@ export class NeuralRenderer {
     this.stats.culledNodes = graph.nodes.length - this.visible.length;
 
     const zoom = viewport.zoom;
-    const showLabels = zoom >= CANVAS.LOD_LABEL_THRESHOLD && !opts.interacting;
     const clustered = zoom < CANVAS.LOD_CLUSTER_THRESHOLD;
 
     // World-space transform for everything that follows.
@@ -338,13 +397,23 @@ export class NeuralRenderer {
       this.drawClusteredActivity(ctx, graph, viewport, opts);
     }
 
-    this.drawNodeGlow(ctx, graph, viewport, opts, clustered);
+    // Gargantua sits out past the galaxies, so it is drawn with them rather
+    // than with the interface — it is part of the world, not an overlay.
+    this.drawGargantua(ctx, viewport, opts);
 
-    if (!clustered) {
-      this.drawNodeBodies(ctx, graph, viewport, opts, showLabels);
-    }
+    /*
+     * Neurons. There is deliberately no "node body" pass any more.
+     *
+     * A note is a star at every zoom. The old renderer switched to drawing
+     * rounded boxes with wrapped titles once you passed the LOD threshold,
+     * which meant zooming in turned a night sky into a wall of cards — and the
+     * text layout for those cards was most of what was left in the frame
+     * budget. What a note *says* belongs in the panel; what the canvas answers
+     * is where it sits and what it touches.
+     */
+    this.drawStars(ctx, viewport, opts);
 
-    // Galactic centres and labels go last.
+    // Galactic cores and labels go last.
     //
     // A black hole has to occlude, and every pass above it is additive — drawn
     // earlier, the neuron glow simply painted over the event horizon and it
@@ -355,6 +424,12 @@ export class NeuralRenderer {
     if (opts.births.size > 0) this.drawBirths(ctx, graph, viewport, opts);
 
     if (opts.pendingEdge) this.drawPendingEdge(ctx, opts.pendingEdge, zoom, opts.accentColor);
+
+    // --- interface layer, all in screen space ------------------------
+    // Locator first so it sits under the text it is pointing at.
+    this.drawLocator(ctx, graph, viewport, opts);
+    this.drawHoverLabel(ctx, graph, viewport, opts);
+    this.drawOpenCard(ctx, graph, viewport, opts);
 
     ctx.restore();
 
@@ -719,9 +794,11 @@ export class NeuralRenderer {
     if (opts.galaxies.length === 0) return;
 
     const zoom = viewport.zoom;
-    const scale = 1 / zoom;
     const view = viewport.visibleRect(400);
     const far = smoothstep(CANVAS.LOD_LABEL_THRESHOLD, CANVAS.LOD_CLUSTER_THRESHOLD, zoom);
+
+    /** Galaxies that survived culling, so the label pass does not re-test them. */
+    const onScreen: Galaxy[] = [];
 
     for (const galaxy of opts.galaxies) {
       if (galaxy.deletedAt) continue;
@@ -734,6 +811,8 @@ export class NeuralRenderer {
         continue;
       }
 
+      onScreen.push(galaxy);
+
       const seed = hashString(galaxy.id);
       const breath = opts.reduceMotion
         ? 1
@@ -742,109 +821,353 @@ export class NeuralRenderer {
         ? 0
         : opts.time * (0.012 + (seed % 70) / 5200) * (seed % 2 === 0 ? 1 : -1);
 
-      this.drawGalacticCentre(ctx, galaxy, breath, spin);
-      this.drawGalaxyLabel(ctx, galaxy, far, scale, clustered);
-      this.stats.drawCalls += 5;
+      this.drawGalaxyCore(ctx, galaxy, breath, spin, zoom, opts);
+      this.stats.drawCalls += 3;
+    }
+
+    /*
+     * Labels are drawn in **screen space**, with the world transform removed.
+     *
+     * This is not a tidiness preference, it is the fix for the single worst
+     * bug this renderer has had. Text was previously drawn inside the world
+     * transform with every metric pre-divided by zoom — including
+     * `ctx.shadowBlur = 8 / zoom`. Canvas2D does *not* transform `shadowBlur`;
+     * it is measured in output pixels. So at the galaxy view (zoom ≈ 0.1) that
+     * line asked for an 83-pixel blur, applied per character, on every label,
+     * every frame. Frame times went past five seconds and the tab stopped
+     * responding — which is exactly the "freezing" this was reported as.
+     *
+     * Drawn here instead, every metric is already in the units it is measured
+     * in, the shadow is a plain 6px, and the label is genuinely a constant
+     * readable size at any zoom rather than approximately one.
+     */
+    if (onScreen.length > 0) {
+      ctx.save();
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      for (const galaxy of onScreen) {
+        this.drawGalaxyLabel(ctx, galaxy, viewport, far, clustered, opts);
+      }
+      ctx.restore();
     }
   }
 
   /**
-   * The galactic centre: a black hole.
+   * Whatever sits at a galaxy's centre.
    *
-   * Every galaxy has one, and drawing it is what stops the middle of a galaxy
-   * being a featureless bright blob. The construction, outside in:
+   * Two rules govern the geometry, and breaking either is what made the old
+   * black holes read as broken:
    *
-   *  1. **Accretion disc** — an inclined ellipse of hot gas, brightest on the
-   *     side rotating toward us. Drawn additively, and it turns with the arms.
-   *  2. **Event horizon** — a hard black disc, drawn `source-over` so it
-   *     genuinely *occludes* the additive light behind it. This is the whole
-   *     trick: a black hole has to subtract, and everything else in this
-   *     renderer adds.
-   *  3. **Photon ring** — a thin, almost-white ring hugging the horizon, where
-   *     light orbits before falling in. It is the detail that makes the shape
-   *     legible; without it the horizon reads as a hole in the canvas rather
-   *     than as an object.
+   *  1. **It may never outgrow its galaxy.** The drawn extent — accretion disc,
+   *     corona, beams — is clamped to a fraction of the galaxy radius, so a
+   *     core can never spill past the rim of the thing it is the centre of.
+   *  2. **It is clamped in _screen_ pixels, not world units.** Sized purely as
+   *     a fraction of the radius, a core is an invisible speck when you are far
+   *     out and a black wall that swallows the screen when you are close in.
+   *     Clamping the on-screen size means it reads as the same object at every
+   *     zoom, which is the whole of "consistent".
    */
-  private drawGalacticCentre(
+  private drawGalaxyCore(
     ctx: CanvasRenderingContext2D,
     galaxy: Galaxy,
     breath: number,
     spin: number,
+    zoom: number,
+    opts: RenderOptions,
   ): void {
-    const { r, g, b } = parseColor(galaxy.color);
-    // Sized as a fraction of the galaxy so it scales with it, but large
-    // enough to survive the surrounding bloom. At 5.5% it was a five-pixel
-    // dot swamped by the neuron glow around it.
-    // Big enough to survive the surrounding bloom, small enough not to become
-    // the subject. At 10% it read as a black dot punched through each galaxy.
-    const horizon = galaxy.radius * 0.07;
-    const disc = horizon * 4;
+    const kind = galaxyCoreFor(galaxy.id);
+
+    // Rule 2: pick the size on screen, then convert back to world units.
+    const wanted = galaxy.radius * 0.055 * zoom;
+    const onScreen = Math.max(2, Math.min(22, wanted));
+    const core = onScreen / zoom;
+
+    // Rule 1: everything the core draws stays inside this.
+    const reach = Math.min(core * 3.4, galaxy.radius * 0.4);
+    if (reach <= 0) return;
 
     ctx.save();
     ctx.translate(galaxy.x, galaxy.y);
 
     if (this.palette.model === 'ink') {
-      // A filled dark disc with a hairline. The accretion disc and photon ring
-      // are emission effects; on paper they would be a grey halo, which reads
-      // as a printing error rather than as a black hole.
-      ctx.fillStyle = 'rgba(18,18,26,0.92)';
-      ctx.beginPath();
-      ctx.arc(0, 0, horizon, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = withAlphaOf(galaxy.color, 0.55);
-      ctx.lineWidth = Math.max(0.6, horizon * 0.12);
-      ctx.beginPath();
-      ctx.arc(0, 0, horizon * 1.5, 0, Math.PI * 2);
-      ctx.stroke();
-
+      this.drawInkCore(ctx, galaxy, kind, core);
       ctx.restore();
       return;
     }
 
-    // --- accretion disc ------------------------------------------
-    ctx.rotate(spin * 2.2);
-    ctx.globalCompositeOperation = this.palette.additive;
+    switch (kind) {
+      case 'sun':
+        this.drawSunCore(ctx, galaxy, core, reach, breath);
+        break;
+      case 'pulsar':
+        this.drawPulsarCore(ctx, galaxy, core, reach, breath, spin, opts);
+        break;
+      case 'binary':
+        this.drawBinaryCore(ctx, galaxy, core, reach, breath, spin);
+        break;
+      case 'blackhole':
+      default:
+        this.drawBlackHoleCore(ctx, galaxy, core, reach, breath, spin);
+        break;
+    }
 
-    const glow = ctx.createRadialGradient(0, 0, horizon * 0.8, 0, 0, disc);
-    glow.addColorStop(0, `rgba(255,255,255,${0.9 * breath})`);
-    glow.addColorStop(0.22, `rgba(255,236,200,${0.6 * breath})`);
-    glow.addColorStop(0.55, `rgba(${r},${g},${b},${0.28 * breath})`);
-    glow.addColorStop(1, `rgba(${r},${g},${b},0)`);
-
-    ctx.fillStyle = glow;
-    ctx.save();
-    // Flattened hard: a disc seen nearly edge-on is what reads as accretion
-    // rather than as another halo.
-    ctx.scale(1, 0.3);
-    ctx.beginPath();
-    ctx.arc(0, 0, disc, 0, Math.PI * 2);
-    ctx.fill();
     ctx.restore();
+  }
 
-    ctx.rotate(-spin * 2.2);
+  /**
+   * A black hole: the one mark in this renderer that removes light.
+   *
+   * Accretion disc additively, then a hard black horizon drawn `source-over`
+   * so it genuinely occludes the glow behind it, then the photon ring on top.
+   * The order is the whole trick — drawn before the neuron pass, the horizon is
+   * simply painted over by the next additive blit and disappears.
+   */
+  private drawBlackHoleCore(
+    ctx: CanvasRenderingContext2D,
+    galaxy: Galaxy,
+    core: number,
+    reach: number,
+    breath: number,
+    spin: number,
+  ): void {
+    // --- accretion disc, cached and blitted --------------------------
+    const disc = this.coreSprite(`accretion|${galaxy.color}`, (sctx, size) => {
+      const half = size / 2;
+      const { r, g, b } = parseColor(galaxy.color);
+      const gradient = sctx.createRadialGradient(half, half, half * 0.22, half, half, half);
+      gradient.addColorStop(0, 'rgba(255,255,255,0.9)');
+      gradient.addColorStop(0.22, 'rgba(255,236,200,0.6)');
+      gradient.addColorStop(0.55, `rgba(${r},${g},${b},0.28)`);
+      gradient.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      sctx.fillStyle = gradient;
+      sctx.fillRect(0, 0, size, size);
+    });
 
-    // --- event horizon -------------------------------------------
-    // `source-over` black. Everything above is additive, so this is the only
-    // mark in the whole renderer that removes light instead of adding it.
+    ctx.globalCompositeOperation = this.palette.additive;
+    ctx.globalAlpha = breath;
+    ctx.save();
+    ctx.rotate(spin * 2.2);
+    // Flattened hard: a disc seen nearly edge-on reads as accretion rather
+    // than as one more halo.
+    ctx.scale(1, 0.3);
+    ctx.drawImage(disc as CanvasImageSource, -reach, -reach, reach * 2, reach * 2);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+
+    // --- event horizon -----------------------------------------------
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = '#000000';
     ctx.beginPath();
-    ctx.arc(0, 0, horizon, 0, Math.PI * 2);
+    ctx.arc(0, 0, core, 0, Math.PI * 2);
     ctx.fill();
 
-    // --- photon ring ---------------------------------------------
+    // --- photon ring -------------------------------------------------
+    // Light orbiting just outside the horizon. Without it the horizon reads as
+    // a hole punched in the canvas rather than as an object.
+    const ring = this.coreSprite(`photon|${galaxy.color}`, (sctx, size) => {
+      const half = size / 2;
+      const { r, g, b } = parseColor(galaxy.color);
+      const gradient = sctx.createRadialGradient(half, half, half * 0.7, half, half, half);
+      gradient.addColorStop(0, 'rgba(255,255,255,0)');
+      gradient.addColorStop(0.35, 'rgba(255,246,224,0.95)');
+      gradient.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      sctx.fillStyle = gradient;
+      sctx.fillRect(0, 0, size, size);
+    });
+
+    const ringReach = core * 1.4;
     ctx.globalCompositeOperation = this.palette.additive;
-    const ring = ctx.createRadialGradient(0, 0, horizon * 0.94, 0, 0, horizon * 1.35);
-    ring.addColorStop(0, 'rgba(255,255,255,0)');
-    ring.addColorStop(0.35, `rgba(255,246,224,${0.95 * breath})`);
-    ring.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    ctx.fillStyle = ring;
+    ctx.globalAlpha = breath;
+    ctx.drawImage(ring as CanvasImageSource, -ringReach, -ringReach, ringReach * 2, ringReach * 2);
+    ctx.globalAlpha = 1;
+  }
+
+  /** A star at the centre: all emission, no occlusion. */
+  private drawSunCore(
+    ctx: CanvasRenderingContext2D,
+    galaxy: Galaxy,
+    core: number,
+    reach: number,
+    breath: number,
+  ): void {
+    const sprite = this.coreSprite(`sun|${galaxy.color}`, (sctx, size) => {
+      const half = size / 2;
+      const { r, g, b } = parseColor(galaxy.color);
+      const gradient = sctx.createRadialGradient(half, half, 0, half, half, half);
+      // White at the photosphere, cooling outward through the galaxy's hue.
+      gradient.addColorStop(0, 'rgba(255,255,255,1)');
+      gradient.addColorStop(0.12, 'rgba(255,248,224,0.95)');
+      gradient.addColorStop(0.3, `rgba(255,${Math.min(255, g + 70)},${Math.round(b * 0.5)},0.5)`);
+      gradient.addColorStop(0.62, `rgba(${r},${g},${b},0.18)`);
+      gradient.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      sctx.fillStyle = gradient;
+      sctx.fillRect(0, 0, size, size);
+    });
+
+    ctx.globalCompositeOperation = this.palette.additive;
+    ctx.globalAlpha = Math.min(1, 0.75 + breath * 0.25);
+    ctx.drawImage(sprite as CanvasImageSource, -reach, -reach, reach * 2, reach * 2);
+
+    // A small hard photosphere, so the centre is a body rather than a haze.
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
     ctx.beginPath();
-    ctx.arc(0, 0, horizon * 1.35, 0, Math.PI * 2);
+    ctx.arc(0, 0, core * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /** A neutron star sweeping two beams. The lighthouse of the board. */
+  private drawPulsarCore(
+    ctx: CanvasRenderingContext2D,
+    galaxy: Galaxy,
+    core: number,
+    reach: number,
+    breath: number,
+    spin: number,
+    opts: RenderOptions,
+  ): void {
+    const sprite = this.coreSprite(`pulsar|${galaxy.color}`, (sctx, size) => {
+      const half = size / 2;
+      const { r, g, b } = parseColor(galaxy.color);
+
+      // Two opposed beams, baked in so sweeping them is a rotated blit.
+      sctx.globalCompositeOperation = 'lighter';
+      for (const direction of [0, Math.PI]) {
+        sctx.save();
+        sctx.translate(half, half);
+        sctx.rotate(direction);
+        const beam = sctx.createLinearGradient(0, 0, half, 0);
+        beam.addColorStop(0, 'rgba(255,255,255,0.8)');
+        beam.addColorStop(0.35, `rgba(${r},${g},${b},0.22)`);
+        beam.addColorStop(1, `rgba(${r},${g},${b},0)`);
+        sctx.fillStyle = beam;
+        // A wedge, not a bar: it has to widen with distance to read as a beam.
+        sctx.beginPath();
+        sctx.moveTo(0, 0);
+        sctx.lineTo(half, -half * 0.16);
+        sctx.lineTo(half, half * 0.16);
+        sctx.closePath();
+        sctx.fill();
+        sctx.restore();
+      }
+
+      const glow = sctx.createRadialGradient(half, half, 0, half, half, half * 0.3);
+      glow.addColorStop(0, 'rgba(255,255,255,1)');
+      glow.addColorStop(0.4, `rgba(${r},${g},${b},0.4)`);
+      glow.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      sctx.fillStyle = glow;
+      sctx.beginPath();
+      sctx.arc(half, half, half * 0.3, 0, Math.PI * 2);
+      sctx.fill();
+    });
+
+    // Pulsars spin fast — that is the whole of what makes one a pulsar.
+    const sweep = opts.reduceMotion ? 0 : spin * 9;
+
+    ctx.globalCompositeOperation = this.palette.additive;
+    ctx.globalAlpha = Math.min(1, 0.65 + breath * 0.35);
+    ctx.save();
+    ctx.rotate(sweep);
+    ctx.drawImage(sprite as CanvasImageSource, -reach, -reach, reach * 2, reach * 2);
+    ctx.restore();
+
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(0, 0, core * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /** Two cores orbiting a common centre of mass. */
+  private drawBinaryCore(
+    ctx: CanvasRenderingContext2D,
+    galaxy: Galaxy,
+    core: number,
+    reach: number,
+    breath: number,
+    spin: number,
+  ): void {
+    const sprite = this.coreSprite(`binary|${galaxy.color}`, (sctx, size) => {
+      const half = size / 2;
+      const { r, g, b } = parseColor(galaxy.color);
+      const gradient = sctx.createRadialGradient(half, half, 0, half, half, half);
+      gradient.addColorStop(0, 'rgba(255,255,255,1)');
+      gradient.addColorStop(0.2, `rgba(255,${Math.min(255, g + 60)},${b},0.55)`);
+      gradient.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      sctx.fillStyle = gradient;
+      sctx.fillRect(0, 0, size, size);
+    });
+
+    // Unequal masses: the heavier star sits closer to the barycentre and is
+    // larger. Two identical dots orbiting read as a loading spinner.
+    const orbit = reach * 0.42;
+    const angle = spin * 5.5;
+    const pairs: Array<[number, number]> = [
+      [orbit * 0.6, core * 1.5],
+      [-orbit, core * 0.95],
+    ];
+
+    ctx.globalCompositeOperation = this.palette.additive;
+    ctx.globalAlpha = Math.min(1, 0.7 + breath * 0.3);
+
+    for (const [distance, size] of pairs) {
+      const x = Math.cos(angle) * distance;
+      // Flattened, so the pair reads as an orbit seen at an angle.
+      const y = Math.sin(angle) * distance * 0.42;
+      ctx.drawImage(sprite as CanvasImageSource, x - size * 2, y - size * 2, size * 4, size * 4);
+    }
+
+    ctx.globalAlpha = 1;
+  }
+
+  /** Cores on paper: a mark, not a light source. */
+  private drawInkCore(
+    ctx: CanvasRenderingContext2D,
+    galaxy: Galaxy,
+    kind: GalaxyCore,
+    core: number,
+  ): void {
+    // Emission effects print as grey smudges, so each core reduces to the one
+    // outline that still tells the kinds apart.
+    ctx.fillStyle = kind === 'blackhole' ? 'rgba(18,18,26,0.92)' : withAlphaOf(galaxy.color, 0.9);
+    ctx.beginPath();
+    ctx.arc(0, 0, core, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.restore();
+    ctx.strokeStyle = withAlphaOf(galaxy.color, 0.55);
+    ctx.lineWidth = Math.max(0.6, core * 0.12);
+    ctx.beginPath();
+    if (kind === 'binary') {
+      ctx.ellipse(0, 0, core * 2.1, core * 0.9, 0, 0, Math.PI * 2);
+    } else {
+      ctx.arc(0, 0, core * 1.5, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+
+  /**
+   * Build (or fetch) a core sprite.
+   *
+   * Always rendered at a fixed resolution and blitted scaled, so resizing a
+   * galaxy never invalidates anything — only its colour or kind does.
+   */
+  private coreSprite(
+    key: string,
+    paint: (ctx: CanvasRenderingContext2D, size: number) => void,
+  ): Surface {
+    const cached = this.coreCache.get(key);
+    if (cached) return cached;
+
+    const SIZE = 128;
+    const surface = this.createSurface(SIZE);
+    const sctx = surface.getContext('2d') as CanvasRenderingContext2D | null;
+    if (sctx) paint(sctx, SIZE);
+
+    if (this.coreCache.size > 64) {
+      const oldest = this.coreCache.keys().next().value;
+      if (oldest) this.coreCache.delete(oldest);
+    }
+    this.coreCache.set(key, surface);
+    return surface;
   }
 
   /**
@@ -981,74 +1304,100 @@ export class NeuralRenderer {
   }
 
   /**
-   * Galaxy name.
-   *
-   * Drawn in *screen* space rather than world space, so the label stays a
-   * constant readable size at every zoom. Rendering it in world space would
-   * mean it is either microscopic when zoomed out — exactly when it matters
-   * most — or absurdly large when zoomed in.
-   */
-  /**
-   * A galaxy's name.
+   * A galaxy's name, drawn in screen space.
    *
    * Deliberately quiet: small, uppercase, widely letterspaced, no background
    * plate and no icon. The pill-shaped chips this replaced read as UI badges
    * sitting on top of the image — nine of them turned a night sky into a
    * dashboard. Letterspaced capitals at low contrast read as a *caption on*
-   * the image instead, which is what a label of a region should be.
+   * the image instead, which is what the label of a region should be.
    *
-   * Drawn in screen-space metrics so it stays a constant size at any zoom, and
-   * with a soft shadow rather than a plate so it survives a bright core
-   * underneath without boxing itself off.
+   * Every metric here is a plain screen pixel. The caller has already removed
+   * the world transform, which is what lets the shadow be a 6px shadow instead
+   * of the `6 / zoom` that froze the renderer, and lets the advance widths be
+   * measured once and cached instead of re-derived per character per frame.
    */
   private drawGalaxyLabel(
     ctx: CanvasRenderingContext2D,
     galaxy: Galaxy,
+    viewport: Viewport,
     far: number,
-    scale: number,
     clustered: boolean,
+    opts: RenderOptions,
   ): void {
-    const alpha = clustered ? 0.72 : 0.16 + far * 0.4;
+    const selected = opts.selection.has(galaxy.id);
+    const alpha = selected ? 0.95 : clustered ? 0.72 : 0.16 + far * 0.4;
     if (alpha < 0.05) return;
 
-    const fontSize = 11 * scale;
-    const y = galaxy.y - (30 + fontSize / scale) * scale;
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = alpha;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `500 ${fontSize}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+    const FONT_SIZE = 11;
+    const TRACKING = 2.2;
+    const font = `500 ${FONT_SIZE}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
 
     // No emoji. Canvas text falls back per glyph to whatever font the platform
     // offers, and colour emoji frequently is not among them — half the labels
     // rendered as tofu boxes.
-    //
-    // Letterspacing is applied by hand: `ctx.letterSpacing` is not supported
-    // everywhere yet, and drawing character by character is exact.
     const label = galaxy.name.toUpperCase();
-    const tracking = 2.2 * scale;
 
-    let total = 0;
-    for (const char of label) total += ctx.measureText(char).width + tracking;
-    total -= tracking;
-
-    // A soft shadow instead of a plate. Keeps the name readable over a bright
-    // core without drawing a box around it.
-    ctx.shadowColor = this.palette.labelShadow;
-    ctx.shadowBlur = 8 * scale;
-    ctx.fillStyle = this.palette.labelInk;
-
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = alpha;
+    ctx.font = font;
     ctx.textAlign = 'left';
-    let cursor = galaxy.x - total / 2;
-    for (const char of label) {
-      ctx.fillText(char, cursor, y);
-      cursor += ctx.measureText(char).width + tracking;
+    ctx.textBaseline = 'middle';
+
+    const layout = this.labelLayout(ctx, label, TRACKING);
+
+    // The label sits above the galaxy's rim, offset in screen pixels so it
+    // keeps a constant visual gap rather than one that grows with zoom.
+    const anchor = viewport.toScreen(galaxy.x, galaxy.y - galaxy.radius * 0.82);
+    const x = anchor.x - layout.width / 2;
+    const y = anchor.y - 14;
+
+    // A soft shadow rather than a plate: keeps the name readable over a bright
+    // core without boxing it off. Six *screen* pixels — the whole reason this
+    // pass moved out of the world transform.
+    ctx.shadowColor = this.palette.labelShadow;
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = selected ? this.palette.ink : this.palette.labelInk;
+
+    for (let i = 0; i < layout.offsets.length; i++) {
+      ctx.fillText(label[i]!, x + layout.offsets[i]!, y);
     }
 
     ctx.restore();
     this.stats.drawCalls++;
+  }
+
+  /**
+   * Per-character advances for a letterspaced label.
+   *
+   * `ctx.letterSpacing` is still not universal, so the characters are placed by
+   * hand — but their widths depend only on the string and the font, both of
+   * which are fixed. Measuring them once and caching turns roughly two hundred
+   * `measureText` calls per frame into zero.
+   */
+  private labelLayout(
+    ctx: CanvasRenderingContext2D,
+    label: string,
+    tracking: number,
+  ): { offsets: number[]; width: number } {
+    const cached = this.labelLayouts.get(label);
+    if (cached) return cached;
+
+    const offsets: number[] = [];
+    let cursor = 0;
+    for (const char of label) {
+      offsets.push(cursor);
+      cursor += ctx.measureText(char).width + tracking;
+    }
+
+    const layout = { offsets, width: Math.max(0, cursor - tracking) };
+
+    // Bounded: a board where this grows without limit is a board with more
+    // galaxy names than a person could read.
+    if (this.labelLayouts.size > 256) this.labelLayouts.clear();
+    this.labelLayouts.set(label, layout);
+    return layout;
   }
 
   /* ---------------------------------------------------------------- */
@@ -1130,15 +1479,24 @@ export class NeuralRenderer {
       const [color, kind, dim] = key.split('|');
       const dimmed = dim === 'd';
 
-      // Fade the lines out as you zoom in. Far out they carry the structure of
-      // the board and should be clear; close in the note is the subject and a
-      // bright line across it is just noise.
-      const closeness = Math.min(1, Math.max(0, (zoom - 0.3) / 0.7));
+      /*
+       * Fade the lines hard as you zoom in.
+       *
+       * Far out, the connections *are* the structure of the board and should
+       * read clearly. Close in, the note is the subject, and a saturated line
+       * ruled across the whole viewport is not context any more — it is the
+       * loudest thing on screen. The previous curve only dropped from 0.50 to
+       * 0.26, so at reading distance the synapses out-shouted the neurons.
+       */
+      const closeness = Math.min(1, Math.max(0, (zoom - 0.18) / 0.5));
+      const strength = 0.46 - closeness * 0.34;
       ctx.strokeStyle = rgba(
         color!,
-        (dimmed ? 0.06 : 0.5 - closeness * 0.24) * this.palette.edgeScale,
+        (dimmed ? 0.05 : strength) * this.palette.edgeScale * opts.linkStrength,
       );
-      ctx.lineWidth = Math.max(0.6 / zoom, (batch[0]?.width ?? 1.5) * 0.7 / Math.max(zoom, 0.5));
+      // Width in screen pixels, so a connection is a hairline at every zoom
+      // rather than a cord that thickens as you approach it.
+      ctx.lineWidth = Math.max(0.5, (batch[0]?.width ?? 1.5) * 0.7) / zoom;
 
       if (kind === 'dashed') {
         ctx.setLineDash([8 / zoom, 7 / zoom]);
@@ -1618,323 +1976,521 @@ export class NeuralRenderer {
   /* Nodes (neurons)                                                   */
   /* ---------------------------------------------------------------- */
 
-  private drawNodeGlow(
+  /**
+   * The neurons, as stars.
+   *
+   * Drawn in **screen space**, and that single decision is what makes them read
+   * as stars at all. A star is not an object that grows when you walk toward
+   * it — it is a point of light that stays a point. Sizing the sprite in world
+   * units, as this used to, meant a note was a pinprick when you were far out
+   * and a soft coloured blob the size of a fist when you were close in, which
+   * is why the board looked like scattered smudges rather than a sky.
+   *
+   * It is also much faster. `GlowCache` keys on radius, so a world-sized sprite
+   * lands in a different bucket at every zoom level and the cache thrashes the
+   * entire time you are scrolling. In screen pixels the radius is stable, so a
+   * handful of sprites serve the whole board forever.
+   *
+   * Colour comes from age (see `stellarForAge`): the core burns white when a
+   * note is fresh and cools through amber into red as it goes untouched, while
+   * the halo swells and dims — a red giant is enormous and faint. Nothing
+   * about that is decoration; it is the only place the interface reports
+   * neglect.
+   */
+  private drawStars(
     ctx: CanvasRenderingContext2D,
-    graph: Graph,
     viewport: Viewport,
     opts: RenderOptions,
-    clustered: boolean,
   ): void {
     const zoom = viewport.zoom;
+    const ink = this.palette.model === 'ink';
 
     ctx.save();
-    ctx.globalCompositeOperation = this.palette.additive;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     for (const node of this.visible) {
       const dimmed = opts.focus !== null && !opts.focus.has(node.id);
-      if (dimmed && !clustered) continue;
-
-      const cx = node.x + node.width / 2;
-      const cy = node.y + node.height / 2;
-
-      // Hubs glow larger. Degree is already folded into `intensity` upstream,
-      // this is the geometric part.
-      // At galaxy zoom a neuron is a *point*, not a blob.
-      //
-      // The bloom is deliberately tight: brightness comes from the alpha and
-      // from the hard core below, not from spreading the halo out. A large
-      // soft halo at low alpha reads as a smudge, while a small halo at high
-      // alpha reads as a star — same total light, completely different image.
-      // It still scales with degree, because a hub should look like one.
-      const base = clustered
-        ? 26 + Math.min(node.degree, 14) * 4.5
-        : Math.max(node.width, node.height) * 0.72;
-      // Intensity is cubed into the radius for hubs, so a giant is obviously a
-      // giant rather than marginally larger than its neighbours. A field of
-      // near-identical points has no hierarchy and nothing to look at.
-      const radius = base * (0.55 + node.intensity * node.intensity * 0.4);
-
       const selected = opts.selection.has(node.id);
       const hovered = opts.hovered === node.id;
 
-      // At galaxy zoom each neuron is a point of light, and a grid of
-      // identical steady points looks synthetic. A slow per-node twinkle,
-      // seeded from the id so it is stable across frames, is what makes the
-      // field read as something observed rather than plotted.
-      // Scintillation. Two out-of-phase sines rather than one: a single sine
-      // is a visibly regular pulse, while beating two of different periods
-      // gives an irregular flicker that never quite repeats. Both are seeded
-      // from the id, so it is stable across frames and reloads.
-      // Scintillation, centred on 1.0 rather than below it. The previous
-      // version averaged around 0.75, which quietly dimmed the entire field —
-      // a twinkle should modulate brightness, not subtract from it.
+      const centre = viewport.toScreen(
+        node.x + node.width / 2,
+        node.y + node.height / 2,
+      );
+
+      /*
+       * Size, in screen pixels.
+       *
+       * A hub is bigger than a leaf, an old note is swollen, and zoom moves it
+       * only a little — enough that pushing in feels like approach, not enough
+       * that a star ever stops being a point. The clamp at both ends is what
+       * guarantees "nokta gibi": never below a pixel, never a blob.
+       */
+      const degree = 1 + Math.min(node.degree, 14) * 0.11;
+      const approach = 0.72 + 0.28 * Math.min(2, zoom);
+      const emphasis = selected ? 1.9 : hovered ? 1.45 : 1;
+      const point = clamp(
+        1.15 * degree * node.swell * approach * emphasis * (0.8 + node.intensity * 0.28),
+        1.1,
+        7,
+      );
+
+      // Scintillation. Two out-of-phase sines rather than one: a single sine is
+      // a visibly regular pulse, while beating two of different periods gives
+      // an irregular flicker that never quite repeats. Seeded from the id, so
+      // it is stable across frames and reloads.
       let twinkle = 1;
-      if (clustered && !opts.reduceMotion) {
+      if (!opts.reduceMotion && !ink) {
         const seed = hashString(node.id);
         const fast = 0.55 + (seed % 140) / 190;
         const slow = 0.11 + ((seed >>> 8) % 90) / 620;
         const phase = (seed % 628) / 100;
         twinkle =
-          0.78 +
-          0.16 * Math.sin(opts.time * fast + phase) +
-          0.09 * Math.sin(opts.time * slow + phase * 1.7);
+          0.82 +
+          0.13 * Math.sin(opts.time * fast + phase) +
+          0.07 * Math.sin(opts.time * slow + phase * 1.7);
       }
 
-      // **Twinkle is applied as alpha, never as a sprite parameter.**
-      //
-      // `GlowCache` keys on (colour, radius, intensity), quantising intensity
-      // to quarter steps. Feeding a continuously varying twinkle into it meant
-      // every neuron crossed a new bucket several times a second, so the cache
-      // rendered a fresh gradient sprite per node per second and then thrashed
-      // against its own 192-entry limit. That alone was most of the frame time.
-      //
-      // The sprite is the *shape*; brightness belongs on the context.
-      const intensity =
-        (dimmed ? 0.25 : 1) * (selected ? 1.7 : hovered ? 1.3 : 1) * node.intensity;
+      // An old star is faint as well as red. Selection and hover override it,
+      // because a note you are pointing at must never be the dim one.
+      const life = 1 - node.decay * 0.42;
+      const alpha =
+        clamp(twinkle * life, 0, 1) * (dimmed ? 0.22 : 1) * (selected || hovered ? 1.25 : 1);
 
-      if (this.palette.model === 'ink') {
-        // --- ink ------------------------------------------------
-        // A solid mark, not a glow. Size carries degree, a soft shadow
-        // carries depth, and a thin ring separates it from the page. No
-        // bloom: there is nothing for light to be added to.
-        const dot = (clustered ? 2.6 + Math.min(node.degree, 14) * 0.55 : 5) / zoom;
-
-        ctx.save();
+      if (ink) {
+        // On paper there is nothing to add light to. A solid mark, sized the
+        // same way, carries degree and age through size and hue alone.
         ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = dimmed ? 0.22 : 1;
-
-        // The stellar palette is white and pale — invisible on paper. Ink mode
-        // draws the note's *accent* instead, which is the colour chosen to
-        // work against a light background.
-        const paint = node.color;
-
-        ctx.shadowColor = 'rgba(20,20,40,0.18)';
-        ctx.shadowBlur = 10 / zoom;
-        ctx.shadowOffsetY = 1.5 / zoom;
-
-        ctx.fillStyle = paint;
+        ctx.globalAlpha = clamp(alpha, 0, 1);
+        ctx.fillStyle = node.color;
         ctx.beginPath();
-        ctx.arc(cx, cy, dot * (0.7 + node.intensity * 0.3), 0, Math.PI * 2);
+        ctx.arc(centre.x, centre.y, point, 0, Math.PI * 2);
         ctx.fill();
-
-        // A white inner disc on the hubs turns them into rings, which is how a
-        // technical drawing distinguishes a hub from a leaf without colour.
-        ctx.shadowColor = 'transparent';
-        if (node.intensity > 1.5) {
-          ctx.fillStyle = this.palette.surface;
-          ctx.beginPath();
-          ctx.arc(cx, cy, dot * 0.42, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        if (selected || hovered) {
-          ctx.strokeStyle = paint;
-          ctx.lineWidth = 1.5 / zoom;
-          ctx.globalAlpha = selected ? 0.9 : 0.45;
-          ctx.beginPath();
-          ctx.arc(cx, cy, dot * 1.9, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
-        ctx.restore();
-      } else {
-        // --- emissive -------------------------------------------
-        // A spiked star sprite at galaxy zoom, a soft halo when close in. What
-        // the eye reads as a *star* is a needle-thin cross of light through a
-        // tiny bright core; a radial gradient alone is only ever a dot.
-        const sprite = clustered
-          ? this.stars.get(node.glow, radius * zoom * 2.6, intensity)
-          : this.glow.get(node.glow, radius * zoom, intensity);
-        const drawn = sprite.radius / zoom;
-
-        ctx.globalAlpha = Math.max(0, Math.min(1, twinkle * this.palette.glowScale));
-        ctx.drawImage(
-          sprite.canvas as CanvasImageSource,
-          cx - drawn,
-          cy - drawn,
-          drawn * 2,
-          drawn * 2,
-        );
-        ctx.globalAlpha = 1;
+        this.stats.drawCalls++;
+        continue;
       }
 
-      this.stats.drawCalls++;
+      // --- halo ----------------------------------------------------
+      // Tight. Brightness comes from the alpha and from the hard core below,
+      // not from spreading the halo out: a large soft halo at low alpha reads
+      // as a smudge, a small one at high alpha reads as a star. Same total
+      // light, completely different image.
+      const halo = point * (3.4 + node.decay * 1.8);
+      const sprite = this.glow.get(node.glow, halo * this.dpr, 1 + node.intensity * 0.3);
+      const drawn = sprite.radius / this.dpr;
+
+      ctx.globalCompositeOperation = this.palette.additive;
+      ctx.globalAlpha = clamp(alpha * 0.85 * this.palette.glowScale * opts.glowStrength, 0, 1);
+      ctx.drawImage(
+        sprite.canvas as CanvasImageSource,
+        centre.x - drawn,
+        centre.y - drawn,
+        drawn * 2,
+        drawn * 2,
+      );
+
+      // --- core ----------------------------------------------------
+      // The point itself, and the reason the whole field reads as stars rather
+      // than as coloured fog. White when the note is fresh, tinted toward its
+      // age colour as it cools — a dying star's core is the last part to go.
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      ctx.fillStyle = mixToward('#FFFFFF', node.glow, node.decay * 0.7);
+      ctx.beginPath();
+      ctx.arc(centre.x, centre.y, point, 0, Math.PI * 2);
+      ctx.fill();
+
+      // A ring on the one you are pointing at or have chosen. Screen-space, so
+      // it is the same weight whatever the zoom.
+      if (selected || hovered) {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = selected ? 0.95 : 0.5;
+        ctx.strokeStyle = selected ? '#FFFFFF' : rgba(node.glow, 0.9);
+        ctx.lineWidth = selected ? 1.6 : 1.1;
+        ctx.beginPath();
+        ctx.arc(centre.x, centre.y, point + (selected ? 6 : 4.5), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.globalAlpha = 1;
+      this.stats.drawCalls += 2;
     }
 
     ctx.restore();
   }
 
-  private drawNodeBodies(
+  /* ---------------------------------------------------------------- */
+  /* Gargantua                                                         */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * The supermassive black hole out past everything else.
+   *
+   * One object, far from any galaxy, and the only place on the board where
+   * something is destroyed: drag a note into it and the note is gone. Making
+   * deletion a *place* rather than a menu item is the whole idea — you throw
+   * something away by throwing it somewhere, and the thing you throw it into
+   * should look like it means it.
+   *
+   * The construction follows the film's, which follows the physics:
+   *
+   *  1. **The disc behind.** Gravitational lensing bends light from the far
+   *     side of the disc up and over the hole, so you see the underside of the
+   *     back of the disc arcing above the shadow. That arc is the single
+   *     detail that makes the image unmistakable — without it you have drawn a
+   *     ring, not a black hole.
+   *  2. **The shadow.** Pure black, `source-over`, so it genuinely subtracts.
+   *  3. **The photon ring.** A thin, fierce line hugging the shadow.
+   *  4. **The disc in front,** crossing below the shadow and occluding it.
+   *
+   * Everything except the shadow is cached into one sprite and blitted, so the
+   * whole object costs two draw calls a frame however large it is on screen.
+   */
+  private drawGargantua(
+    ctx: CanvasRenderingContext2D,
+    viewport: Viewport,
+    opts: RenderOptions,
+  ): void {
+    const g = opts.gargantua;
+    if (!g || opts.gargantuaExternal) return;
+
+    const view = viewport.visibleRect(g.radius);
+    if (
+      g.x + g.radius * 2.4 < view.x ||
+      g.x - g.radius * 2.4 > view.x + view.width ||
+      g.y + g.radius * 2.4 < view.y ||
+      g.y - g.radius * 2.4 > view.y + view.height
+    ) {
+      return;
+    }
+
+    const armed = opts.trashArmed;
+    // A slow churn, plus a hard flare when a note is hovering over it.
+    const pulse = opts.reduceMotion ? 1 : 0.9 + 0.1 * Math.sin(opts.time * 0.8);
+    const heat = armed ? 1.55 : 1;
+    const spin = opts.reduceMotion ? 0 : opts.time * 0.09;
+
+    const shadow = g.radius;
+    const disc = shadow * 2.9;
+
+    ctx.save();
+    ctx.translate(g.x, g.y);
+
+    if (this.palette.model === 'ink') {
+      ctx.fillStyle = 'rgba(16,16,22,0.95)';
+      ctx.beginPath();
+      ctx.arc(0, 0, shadow, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = armed ? '#D93A2B' : 'rgba(20,20,27,0.45)';
+      ctx.lineWidth = Math.max(1, shadow * 0.06);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, disc, disc * 0.3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    const sprite = this.gargantuaSprite();
+
+    // --- lensed light from behind ------------------------------------
+    // Drawn unflattened: this is the arc that appears to pass *over* the hole.
+    ctx.globalCompositeOperation = this.palette.additive;
+    ctx.globalAlpha = clamp(0.85 * pulse * heat, 0, 1);
+    ctx.save();
+    ctx.rotate(spin * 0.3);
+    ctx.scale(1, 0.62);
+    ctx.drawImage(sprite as CanvasImageSource, -disc, -disc, disc * 2, disc * 2);
+    ctx.restore();
+
+    // --- the shadow --------------------------------------------------
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.arc(0, 0, shadow, 0, Math.PI * 2);
+    ctx.fill();
+
+    // --- photon ring -------------------------------------------------
+    ctx.globalCompositeOperation = this.palette.additive;
+    const ring = ctx.createRadialGradient(0, 0, shadow * 0.97, 0, 0, shadow * 1.16);
+    ring.addColorStop(0, 'rgba(255,255,255,0)');
+    ring.addColorStop(0.4, `rgba(255,231,180,${clamp(0.95 * pulse * heat, 0, 1)})`);
+    ring.addColorStop(1, 'rgba(255,140,60,0)');
+    ctx.fillStyle = ring;
+    ctx.beginPath();
+    ctx.arc(0, 0, shadow * 1.16, 0, Math.PI * 2);
+    ctx.fill();
+
+    // --- the disc in front -------------------------------------------
+    // Flattened hard and clipped to the lower half, so it crosses *under* the
+    // shadow and hides its bottom edge — which is what sells the geometry.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-disc, 0, disc * 2, disc);
+    ctx.clip();
+    ctx.globalAlpha = clamp(0.95 * pulse * heat, 0, 1);
+    ctx.rotate(-spin * 0.3);
+    ctx.scale(1, 0.22);
+    ctx.drawImage(sprite as CanvasImageSource, -disc, -disc, disc * 2, disc * 2);
+    ctx.restore();
+
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    this.stats.drawCalls += 4;
+  }
+
+  /**
+   * The accretion disc, as one cached sprite.
+   *
+   * A ring gradient rather than a filled one: the light comes from a band of
+   * hot gas orbiting at a distance, not from the middle. Hot white at the
+   * inner edge where the gas is fastest, cooling out through orange into the
+   * deep red the film is remembered for.
+   */
+  private gargantuaSprite(): Surface {
+    return this.coreSprite('gargantua', (sctx, size) => {
+      const half = size / 2;
+      const gradient = sctx.createRadialGradient(half, half, half * 0.3, half, half, half);
+      gradient.addColorStop(0, 'rgba(255,120,40,0)');
+      gradient.addColorStop(0.24, 'rgba(255,168,72,0.35)');
+      gradient.addColorStop(0.4, 'rgba(255,236,196,0.95)');
+      gradient.addColorStop(0.52, 'rgba(255,178,88,0.8)');
+      gradient.addColorStop(0.74, 'rgba(226,88,36,0.4)');
+      gradient.addColorStop(1, 'rgba(150,30,12,0)');
+      sctx.fillStyle = gradient;
+      sctx.fillRect(0, 0, size, size);
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Interface layer                                                   */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * Point at the thing the panel is talking about.
+   *
+   * When you pick a note or a galaxy in the list, the two halves of the screen
+   * have to agree about what is being discussed. Moving the camera alone is not
+   * enough — on a field of a hundred identical points, "it is somewhere in the
+   * middle now" is not an answer. A reticle that closes onto the target answers
+   * *which one*, and then fades, because a permanent marker becomes furniture.
+   */
+  private drawLocator(
     ctx: CanvasRenderingContext2D,
     graph: Graph,
     viewport: Viewport,
     opts: RenderOptions,
-    showLabels: boolean,
   ): void {
-    const zoom = viewport.zoom;
-    const scale = 1 / zoom;
+    const locator = opts.locator;
+    if (!locator) return;
 
-    for (const node of this.visible) {
-      const dimmed = opts.focus !== null && !opts.focus.has(node.id);
-      const selected = opts.selection.has(node.id);
-      const hovered = opts.hovered === node.id;
-      const alpha = dimmed ? 0.22 : 1;
+    // Where is it — a neuron, or a galaxy?
+    let world: Point | null = null;
+    let reach = 0;
+    let tint = opts.accentColor;
 
-      ctx.save();
-      ctx.globalAlpha = alpha;
-
-      const { r, g, b } = parseColor(node.color);
-
-      // --- body --------------------------------------------------
-      // Near-black glass with only a whisper of the accent mixed in. The
-      // previous version tinted the fill directly from the note colour, which
-      // meant a pale note became a flat grey slab and a saturated one became a
-      // coloured brick. Neither looked like a note.
-      const fill = ctx.createLinearGradient(node.x, node.y, node.x, node.y + node.height);
-      fill.addColorStop(0, this.palette.bodyTop);
-      fill.addColorStop(1, this.palette.bodyBottom);
-
-      this.tracePath(ctx, node);
-      ctx.fillStyle = fill;
-      ctx.fill();
-
-      // --- accent ------------------------------------------------
-      // A bar down the inside of the left edge, rather than a coloured outline
-      // around the whole note. An outline in the note's colour fights every
-      // other note on screen; a bar reads as a label and lets the border stay
-      // neutral. Clipped to the shape, so it follows a circle or a diamond.
-      ctx.save();
-      this.tracePath(ctx, node);
-      ctx.clip();
-
-      ctx.fillStyle = rgba(node.color, selected ? 1 : 0.85);
-      ctx.fillRect(node.x, node.y, 3.5, node.height);
-
-      // A single hairline along the top edge. This is what makes a dark
-      // surface read as glass rather than as a hole cut in the background.
-      if (this.palette.additive === 'lighter') {
-        ctx.fillStyle = 'rgba(255,255,255,0.085)';
-        ctx.fillRect(node.x, node.y, node.width, 1);
-      }
-      ctx.restore();
-
-      // --- border ------------------------------------------------
-      // Neutral by default and coloured only when it means something — hover
-      // or selection. Everything on this canvas glows; the note bodies are the
-      // one place that should stay calm.
-      this.tracePath(ctx, node);
-      ctx.lineWidth = (selected ? 1.8 : 1) * scale;
-      ctx.strokeStyle = selected
-        ? rgba(node.color, 1)
-        : hovered
-          ? this.palette.borderHover
-          : this.palette.border;
-      ctx.stroke();
-      this.stats.drawCalls += 4;
-
-      if (showLabels && node.label) {
-        this.drawLabel(ctx, node, scale);
-      }
-
-      ctx.restore();
+    const index = graph.index.get(locator.id);
+    if (index !== undefined) {
+      const node = graph.nodes[index]!;
+      world = { x: node.x + node.width / 2, y: node.y + node.height / 2 };
+      reach = 34;
+      tint = node.glow;
+    } else {
+      const galaxy = opts.galaxies.find((candidate) => candidate.id === locator.id);
+      if (!galaxy) return;
+      world = { x: galaxy.x, y: galaxy.y };
+      reach = Math.max(46, galaxy.radius * viewport.zoom * 0.9);
+      tint = galaxy.color;
     }
-  }
 
-  /** Trace a node's outline according to its shape. */
-  private tracePath(ctx: CanvasRenderingContext2D, node: GraphNode): void {
-    const { x, y, width: w, height: h } = node;
+    const age = opts.now - locator.at;
+    const DURATION = 2600;
+    if (age > DURATION) return;
+
+    const t = clamp(age / DURATION, 0, 1);
+    const centre = viewport.toScreen(world.x, world.y);
+
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+
+    // The ring closes in over the first third, then holds and fades. Closing
+    // *inward* is what reads as "here"; an expanding ring reads as "something
+    // happened", which is a different sentence.
+    const close = 1 - (1 - Math.min(1, t / 0.32)) ** 3;
+    const radius = reach * (2.4 - 1.4 * close);
+    const fade = t < 0.32 ? 1 : 1 - (t - 0.32) / 0.68;
+
+    ctx.strokeStyle = rgba(tint, clamp(fade, 0, 1) * 0.9);
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
+    ctx.arc(centre.x, centre.y, radius, 0, Math.PI * 2);
+    ctx.stroke();
 
-    switch (node.shape) {
-      case 'circle': {
-        const radius = Math.min(w, h) / 2;
-        ctx.ellipse(x + w / 2, y + h / 2, radius, radius, 0, 0, Math.PI * 2);
-        break;
-      }
-      case 'diamond':
-        ctx.moveTo(x + w / 2, y);
-        ctx.lineTo(x + w, y + h / 2);
-        ctx.lineTo(x + w / 2, y + h);
-        ctx.lineTo(x, y + h / 2);
-        ctx.closePath();
-        break;
-      case 'hexagon': {
-        const inset = w * 0.22;
-        ctx.moveTo(x + inset, y);
-        ctx.lineTo(x + w - inset, y);
-        ctx.lineTo(x + w, y + h / 2);
-        ctx.lineTo(x + w - inset, y + h);
-        ctx.lineTo(x + inset, y + h);
-        ctx.lineTo(x, y + h / 2);
-        ctx.closePath();
-        break;
-      }
-      case 'rect':
-        roundRectPath(ctx, x, y, w, h, 6);
-        break;
-      case 'sticky':
-        roundRectPath(ctx, x, y, w, h, 3);
-        break;
-      case 'capsule':
-      default:
-        roundRectPath(ctx, x, y, w, h, Math.min(22, h / 2));
-        break;
+    // Four ticks at the compass points, which is what turns a circle into a
+    // reticle — a plain ring reads as a selection halo instead of a pointer.
+    const tick = 7;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const angle = (i * Math.PI) / 2;
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      ctx.moveTo(centre.x + dx * (radius - tick), centre.y + dy * (radius - tick));
+      ctx.lineTo(centre.x + dx * (radius + tick), centre.y + dy * (radius + tick));
     }
+    ctx.stroke();
+
+    ctx.restore();
+    this.stats.drawCalls += 2;
   }
 
   /**
-   * Draw the title, wrapped and clipped to the note.
+   * The title of the star under the cursor.
    *
-   * Wrapping is done by measuring words, which is not free — this is exactly
-   * why labels are skipped below the LOD threshold and while interacting.
+   * Pointing at a note should tell you what it is without committing to
+   * anything. Text on a soft shadow rather than in a plate: a box drawn around
+   * every hover would be exactly the "kutu görünümü" this canvas is meant not
+   * to have.
    */
-  private drawLabel(ctx: CanvasRenderingContext2D, node: GraphNode, scale: number): void {
-    // Left padding clears the accent bar.
-    const padding = 16;
-    const fontSize = 15;
-    const lineHeight = fontSize * 1.35;
-    const maxWidth = node.width - padding * 2;
-    if (maxWidth <= 0) return;
+  private drawHoverLabel(
+    ctx: CanvasRenderingContext2D,
+    graph: Graph,
+    viewport: Viewport,
+    opts: RenderOptions,
+  ): void {
+    const id = opts.hovered;
+    // The open card already says everything the hover label would.
+    if (!id || id === opts.openCardId) return;
+
+    const index = graph.index.get(id);
+    if (index === undefined) return;
+    const node = graph.nodes[index]!;
+    if (!node.label) return;
+
+    const centre = viewport.toScreen(
+      node.x + node.width / 2,
+      node.y + node.height / 2,
+    );
 
     ctx.save();
-    this.tracePath(ctx, node);
-    ctx.clip();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.font = '500 13px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
 
-    ctx.font = `500 ${fontSize}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
-    ctx.textBaseline = 'top';
+    const text = truncate(ctx, node.label, 260);
+    ctx.shadowColor = this.palette.labelShadow;
+    ctx.shadowBlur = 6;
     ctx.fillStyle = this.palette.ink;
-
-    const maxLines = Math.max(1, Math.floor((node.height - padding * 2) / lineHeight));
-    const words = node.label.split(/\s+/);
-    let line = '';
-    let y = node.y + padding;
-    let lines = 0;
-
-    for (const word of words) {
-      const candidate = line ? `${line} ${word}` : word;
-      if (ctx.measureText(candidate).width > maxWidth && line) {
-        if (lines === maxLines - 1) {
-          ctx.fillText(`${truncate(ctx, line, maxWidth)}`, node.x + padding, y);
-          lines++;
-          line = '';
-          break;
-        }
-        ctx.fillText(line, node.x + padding, y);
-        y += lineHeight;
-        lines++;
-        line = word;
-      } else {
-        line = candidate;
-      }
-    }
-
-    if (line && lines < maxLines) {
-      ctx.fillText(truncate(ctx, line, maxWidth), node.x + padding, y);
-    }
+    ctx.fillText(text, centre.x, centre.y - 14);
 
     ctx.restore();
     this.stats.drawCalls++;
-    void scale;
+  }
+
+  /**
+   * The one card that is open.
+   *
+   * Clicking a star opens a card for *that star only*. This is the sole place a
+   * box is ever drawn on the canvas, and the restriction is the point: a
+   * hundred boxes is a wall of cards, one box is an answer to the question you
+   * just asked by clicking.
+   *
+   * Screen space, fixed size, anchored beside the star with a hairline leader —
+   * so it stays readable at any zoom and never covers the point it belongs to.
+   */
+  private drawOpenCard(
+    ctx: CanvasRenderingContext2D,
+    graph: Graph,
+    viewport: Viewport,
+    opts: RenderOptions,
+  ): void {
+    const id = opts.openCardId;
+    if (!id) return;
+
+    const index = graph.index.get(id);
+    if (index === undefined) return;
+    const node = graph.nodes[index]!;
+
+    const anchor = viewport.toScreen(
+      node.x + node.width / 2,
+      node.y + node.height / 2,
+    );
+
+    const WIDTH = 250;
+    const PAD = 14;
+
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+
+    // Lay the text out first, because the card is sized to its contents.
+    ctx.font = '600 14px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    const titleLines = wrapText(ctx, node.label || '—', WIDTH - PAD * 2, 3);
+
+    ctx.font = '13px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    const bodyLines = node.body ? wrapText(ctx, node.body, WIDTH - PAD * 2, 5) : [];
+
+    const height = PAD * 2 + titleLines.length * 19 + (bodyLines.length ? 8 + bodyLines.length * 18 : 0);
+
+    // Prefer the right of the star, flip left when that would leave the canvas.
+    const flip = anchor.x + 26 + WIDTH > this.cssWidth;
+    const x = flip ? anchor.x - 26 - WIDTH : anchor.x + 26;
+    const y = clamp(anchor.y - height / 2, 8, Math.max(8, this.cssHeight - height - 8));
+
+    // Leader line, so the card is visibly *about* that star.
+    ctx.strokeStyle = rgba(node.glow, 0.5);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(anchor.x, anchor.y);
+    ctx.lineTo(flip ? x + WIDTH : x, y + height / 2);
+    ctx.stroke();
+
+    // Plate.
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = this.palette.model === 'ink' ? 'rgba(255,255,255,0.98)' : 'rgba(12,12,17,0.94)';
+    roundRect(ctx, x, y, WIDTH, height, 12);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowOffsetY = 0;
+
+    ctx.strokeStyle = this.palette.border;
+    ctx.lineWidth = 1;
+    roundRect(ctx, x, y, WIDTH, height, 12);
+    ctx.stroke();
+
+    // A hairline of the star's own colour down the leading edge, so the card
+    // carries the note's age with it.
+    ctx.fillStyle = rgba(node.glow, 0.95);
+    ctx.beginPath();
+    ctx.roundRect(x, y + 10, 2.5, height - 20, 2);
+    ctx.fill();
+
+    let cursor = y + PAD;
+
+    ctx.font = '600 14px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = this.palette.ink;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    for (const line of titleLines) {
+      ctx.fillText(line, x + PAD, cursor);
+      cursor += 19;
+    }
+
+    if (bodyLines.length > 0) {
+      cursor += 8;
+      ctx.font = '13px ui-sans-serif, system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = this.palette.labelInk;
+      for (const line of bodyLines) {
+        ctx.fillText(line, x + PAD, cursor);
+        cursor += 18;
+      }
+    }
+
+    ctx.restore();
+    this.stats.drawCalls += 4;
   }
 
   /**
@@ -2101,6 +2657,59 @@ function roundRect(
 ): void {
   ctx.beginPath();
   roundRectPath(ctx, x, y, w, h, r);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return value < min ? min : value > max ? max : value;
+}
+
+/**
+ * Blend one colour toward another.
+ *
+ * Used for the star cores, where a fresh note is white and an old one has
+ * cooled most of the way to its age colour. Returns an `rgb()` string because
+ * the caller assigns it straight to `fillStyle`.
+ */
+function mixToward(from: string, to: string, t: number): string {
+  const a = parseColor(from);
+  const b = parseColor(to);
+  const k = clamp(t, 0, 1);
+  return `rgb(${Math.round(a.r + (b.r - a.r) * k)},${Math.round(a.g + (b.g - a.g) * k)},${Math.round(a.b + (b.b - a.b) * k)})`;
+}
+
+/**
+ * Greedy word wrap, capped at `maxLines` with an ellipsis on the last one.
+ *
+ * Only ever called for the single open card, so the per-word `measureText`
+ * cost is bounded at one note rather than the whole board — which is precisely
+ * why the old per-node body labels had to go.
+ */
+function wrapText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = '';
+
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (ctx.measureText(candidate).width > maxWidth && line) {
+      lines.push(line);
+      if (lines.length === maxLines) {
+        lines[maxLines - 1] = truncate(ctx, `${lines[maxLines - 1]!} ${word}`, maxWidth);
+        return lines;
+      }
+      line = word;
+    } else {
+      line = candidate;
+    }
+  }
+
+  if (line) lines.push(truncate(ctx, line, maxWidth));
+  return lines.slice(0, maxLines);
 }
 
 /** Cut a string to fit `maxWidth`, appending an ellipsis. */

@@ -96,9 +96,25 @@ export interface GraphNode {
   color: string;
   glow: string;
   label: string;
+  /**
+   * First line or so of the note's text.
+   *
+   * Carried on the node purely so the one open card can show a preview without
+   * the renderer having to reach back into the note store. Truncated at build
+   * time — the canvas never needs the whole body.
+   */
+  body: string;
   shape: string;
   intensity: number;
   hidden: boolean;
+  /**
+   * How far along the stellar sequence this note has burned: 0 just written,
+   * 1 a cold red giant. Computed once per data change from `updatedAt`, never
+   * per frame — the value only moves on the scale of days.
+   */
+  decay: number;
+  /** Radius multiplier that comes with age. Dying stars swell. */
+  swell: number;
   /** Galaxy membership, denormalised so the renderer needs no extra lookup. */
   galaxyId: string | null;
 }

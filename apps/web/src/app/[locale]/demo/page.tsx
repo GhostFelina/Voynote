@@ -45,6 +45,7 @@ export default async function WorkspacePage({
 
   return (
     <Workspace
+      locale={locale}
       strings={{
         // --- canvas ---------------------------------------------
         canvasLabel: t('a11y', 'canvasLabel'),
@@ -52,6 +53,7 @@ export default async function WorkspacePage({
         zoomOut: t('canvas', 'zoomOut'),
         fit: t('canvas', 'fitToScreen'),
         galaxyView: t('canvas', 'galaxyView'),
+        trashHint: t('canvas', 'trashHint'),
 
         // --- panel ----------------------------------------------
         notes: t('canvas', 'galaxies'),
@@ -66,6 +68,34 @@ export default async function WorkspacePage({
         emptyBody: t('canvas', 'emptyBody'),
         tags: t('note', 'tags'),
         addTag: t('note', 'addTag'),
+
+        // --- actions and customisation --------------------------
+        search: t('common', 'search'),
+        rename: t('common', 'rename'),
+        done: t('common', 'done'),
+        colour: t('note', 'color'),
+        core: t('canvas', 'core'),
+        coreBlackhole: t('canvas', 'coreBlackhole'),
+        coreSun: t('canvas', 'coreSun'),
+        corePulsar: t('canvas', 'corePulsar'),
+        coreBinary: t('canvas', 'coreBinary'),
+        connections: t('canvas', 'connections'),
+        moveToGalaxy: t('canvas', 'moveToGalaxy'),
+        deleteGalaxy: t('canvas', 'deleteGalaxy'),
+        customise: t('canvas', 'customise'),
+        allNotes: t('canvas', 'allNotes'),
+
+        // --- canvas controls ------------------------------------
+        field: t('canvas', 'field'),
+        glow: t('canvas', 'glow'),
+        gargantua: t('canvas', 'gargantua'),
+        brightness: t('canvas', 'brightness'),
+        discSpeed: t('canvas', 'discSpeed'),
+        inclination: t('canvas', 'inclination'),
+        doppler: t('canvas', 'doppler'),
+        starDensity: t('canvas', 'starDensity'),
+        lensing: t('canvas', 'lensing'),
+        reset: t('canvas', 'reset'),
 
         // Templates rather than finished strings: the counts are only known in
         // the browser, and shipping the translator to the client would drag all

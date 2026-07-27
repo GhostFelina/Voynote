@@ -45,9 +45,17 @@ const nextConfig: NextConfig = {
    * browsers.
    */
   async headers() {
+    // React's development build needs `eval` for source-mapped callstacks and
+    // several devtools features. It is never used in production, so the
+    // allowance is scoped to the dev server rather than shipped.
+    const scriptSrc =
+      process.env.NODE_ENV === 'development'
+        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'"
+        : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'";
+
     const csp = [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+      scriptSrc,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://*.supabase.co",
       "font-src 'self' data:",

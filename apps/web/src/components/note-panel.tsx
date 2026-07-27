@@ -1,23 +1,32 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Galaxy, Note } from '@voynote/core';
+import { GALAXY_COLORS, galaxyCoreFor, stellarForAge } from '@voynote/core';
+import type { Galaxy, GalaxyCore, Note } from '@voynote/core';
 
 /**
- * The note panel.
+ * The note panel — the right quarter of the workspace.
  *
- * Occupies the right quarter of the workspace and is the only place text is
- * ever typed. The canvas shows *where* a note sits and what it connects to;
- * this shows what it says. Splitting those two jobs is what lets the canvas
- * stay a canvas — an editor rendered inside the graph would mean either a
- * cramped text box or a note large enough to hide its own neighbourhood.
+ * Modelled closely on Apple Notes, and the resemblance is the argument: that
+ * interface has spent fifteen years establishing what a list of writing looks
+ * like, and a canvas app that invents its own answer is spending novelty on the
+ * one part of the screen where the user wants none. So: a folder list, a note
+ * list, an editor, in that order; rows of title over preview over date; a
+ * filled pill for the selection; hairlines inset to clear the text column.
  *
  * Three states, and the panel is always in exactly one:
  *
- *  - **A note is selected** — its editor.
- *  - **A galaxy is selected, no note** — that galaxy's notes, as a list.
- *  - **Nothing selected** — every galaxy, as a list.
+ *  - **A note is selected** — its editor, plus the actions that belong to a
+ *    note (move it to another galaxy, restyle it, delete it).
+ *  - **A galaxy is selected, no note** — that galaxy's notes as a list, plus
+ *    the controls that belong to a galaxy.
+ *  - **Nothing selected** — every galaxy, as folders.
+ *
+ * The panel and the canvas are two views of one selection. Hovering a star out
+ * there highlights its row in here; picking a row in here raises a reticle out
+ * there. Neither is the master — see `workspace.tsx`, which owns the state both
+ * of them read.
  *
  * Editing is local and immediate. Nothing here waits on a network round trip,
  * because a note editor that stutters while you type is not a note editor.
@@ -36,6 +45,20 @@ export interface NotePanelStrings {
   emptyBody: string;
   tags: string;
   addTag: string;
+  search: string;
+  rename: string;
+  colour: string;
+  core: string;
+  coreBlackhole: string;
+  coreSun: string;
+  corePulsar: string;
+  coreBinary: string;
+  connections: string;
+  moveToGalaxy: string;
+  deleteGalaxy: string;
+  customise: string;
+  allNotes: string;
+  done: string;
   /** Carries `{count}`. */
   noteCountTemplate: string;
   wordCountTemplate: string;
@@ -43,16 +66,23 @@ export interface NotePanelStrings {
 
 export interface NotePanelProps {
   strings: NotePanelStrings;
+  locale: string;
   notes: Note[];
   galaxies: Galaxy[];
   selectedNoteId: string | null;
   selectedGalaxyId: string | null;
+  /** Star currently under the pointer on the canvas, or hovered in here. */
+  hoveredNoteId: string | null;
+  onHoverNote: (id: string | null) => void;
   onSelectNote: (id: string | null) => void;
   onSelectGalaxy: (id: string | null) => void;
   onChangeNote: (id: string, patch: { title?: string; contentText?: string }) => void;
   onCreateNote: (galaxyId: string | null) => void;
   onCreateGalaxy: () => void;
   onDeleteNote: (id: string) => void;
+  onMoveNote: (noteId: string, galaxyId: string | null) => void;
+  onUpdateGalaxy: (id: string, patch: Partial<Galaxy>) => void;
+  onDeleteGalaxy: (id: string) => void;
 }
 
 function fill(template: string, vars: Record<string, string | number>): string {
@@ -63,16 +93,22 @@ function fill(template: string, vars: Record<string, string | number>): string {
 
 export function NotePanel({
   strings,
+  locale,
   notes,
   galaxies,
   selectedNoteId,
   selectedGalaxyId,
+  hoveredNoteId,
+  onHoverNote,
   onSelectNote,
   onSelectGalaxy,
   onChangeNote,
   onCreateNote,
   onCreateGalaxy,
   onDeleteNote,
+  onMoveNote,
+  onUpdateGalaxy,
+  onDeleteGalaxy,
 }: NotePanelProps) {
   const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? null;
   const selectedGalaxy = galaxies.find((galaxy) => galaxy.id === selectedGalaxyId) ?? null;
@@ -86,27 +122,38 @@ export function NotePanel({
         <NoteEditor
           key={selectedNote.id}
           strings={strings}
+          locale={locale}
           note={selectedNote}
-          galaxy={galaxies.find((g) => g.id === selectedNote.galaxyId) ?? null}
+          galaxies={galaxies}
           onBack={() => onSelectNote(null)}
           onChange={(patch) => onChangeNote(selectedNote.id, patch)}
           onDelete={() => onDeleteNote(selectedNote.id)}
+          onMove={(galaxyId) => onMoveNote(selectedNote.id, galaxyId)}
         />
       ) : selectedGalaxy ? (
         <GalaxyNotes
           strings={strings}
+          locale={locale}
           galaxy={selectedGalaxy}
           notes={notes.filter((note) => note.galaxyId === selectedGalaxy.id && !note.deletedAt)}
+          hoveredNoteId={hoveredNoteId}
+          onHoverNote={onHoverNote}
           onBack={() => onSelectGalaxy(null)}
           onSelectNote={onSelectNote}
           onCreateNote={() => onCreateNote(selectedGalaxy.id)}
+          onUpdateGalaxy={(patch) => onUpdateGalaxy(selectedGalaxy.id, patch)}
+          onDeleteGalaxy={() => onDeleteGalaxy(selectedGalaxy.id)}
         />
       ) : (
         <GalaxyList
           strings={strings}
+          locale={locale}
           galaxies={galaxies}
           notes={notes}
+          hoveredNoteId={hoveredNoteId}
+          onHoverNote={onHoverNote}
           onSelectGalaxy={onSelectGalaxy}
+          onSelectNote={onSelectNote}
           onCreateGalaxy={onCreateGalaxy}
           onCreateNote={() => onCreateNote(null)}
         />
@@ -116,25 +163,590 @@ export function NotePanel({
 }
 
 /* ------------------------------------------------------------------ */
+/* Shared pieces                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A note's date, the way a list shows one.
+ *
+ * Today collapses to a time, this week to a weekday, anything older to a date.
+ * A full timestamp on every row is noise; the useful question a list answers is
+ * "how recently", and the precision people need for that shrinks fast.
+ */
+function useDateFormatter(locale: string) {
+  return useMemo(() => {
+    const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' });
+    const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long' });
+    const date = new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    return (iso: string) => {
+      const when = new Date(iso);
+      if (Number.isNaN(when.getTime())) return '';
+      const elapsed = Date.now() - when.getTime();
+      if (elapsed < 24 * 3600_000) return time.format(when);
+      if (elapsed < 7 * 24 * 3600_000) return weekday.format(when);
+      return date.format(when);
+    };
+  }, [locale]);
+}
+
+/** The first line of a note's body, which is what a list row previews. */
+function preview(note: Note): string {
+  const text = (note.contentText ?? '').trim().replace(/\s+/g, ' ');
+  return text.slice(0, 120);
+}
+
+/**
+ * The age dot.
+ *
+ * The same colour the star is painted on the canvas, so a row and its point of
+ * light are recognisably the same object. This is the whole reason the list
+ * carries a colour swatch at all — not decoration, but the shared key between
+ * the two halves of the screen.
+ */
+function AgeDot({ note }: { note: Note }) {
+  const { color } = stellarForAge(note.updatedAt);
+  return (
+    <span
+      className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full"
+      style={{ background: color, boxShadow: `0 0 6px ${color}` }}
+      aria-hidden="true"
+    />
+  );
+}
+
+function SearchField({
+  value,
+  onChange,
+  label,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  label: string;
+}) {
+  return (
+    <div className="px-3 pb-2">
+      <div className="flex items-center gap-2 rounded-lg bg-raised px-2.5 py-1.5">
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0 text-ink-dim" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.2" stroke="currentColor" strokeWidth="1.4" fill="none" />
+          <path d="m10.2 10.2 3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
+        <input
+          type="search"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={label}
+          aria-label={label}
+          className="w-full bg-transparent text-[13px] text-ink placeholder:text-ink-dim focus:outline-none"
+        />
+      </div>
+    </div>
+  );
+}
+
+function PanelHeader({
+  onBack,
+  backLabel,
+  children,
+}: {
+  onBack?: () => void;
+  backLabel: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <header className="flex items-center gap-2 px-3 py-2.5">
+      {onBack ? (
+        <button
+          type="button"
+          onClick={onBack}
+          className="-ml-1 rounded-lg p-1.5 text-ink-dim transition-colors hover:bg-raised hover:text-ink"
+          aria-label={backLabel}
+        >
+          <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+            <path
+              d="M10 3 5 8l5 5"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      ) : null}
+      {children}
+    </header>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Folders — the galaxy index                                          */
+/* ------------------------------------------------------------------ */
+
+function GalaxyList({
+  strings,
+  locale,
+  galaxies,
+  notes,
+  hoveredNoteId,
+  onHoverNote,
+  onSelectGalaxy,
+  onSelectNote,
+  onCreateGalaxy,
+  onCreateNote,
+}: {
+  strings: NotePanelStrings;
+  locale: string;
+  galaxies: Galaxy[];
+  notes: Note[];
+  hoveredNoteId: string | null;
+  onHoverNote: (id: string | null) => void;
+  onSelectGalaxy: (id: string) => void;
+  onSelectNote: (id: string) => void;
+  onCreateGalaxy: () => void;
+  onCreateNote: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const formatDate = useDateFormatter(locale);
+
+  const live = useMemo(() => notes.filter((note) => !note.deletedAt), [notes]);
+
+  const counts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const note of live) {
+      if (!note.galaxyId) continue;
+      map.set(note.galaxyId, (map.get(note.galaxyId) ?? 0) + 1);
+    }
+    return map;
+  }, [live]);
+
+  // Searching crosses folders. Looking for a note you cannot place is exactly
+  // the case where you do not know which galaxy it is in.
+  const results = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return null;
+    return live
+      .filter(
+        (note) =>
+          note.title.toLowerCase().includes(needle) ||
+          (note.contentText ?? '').toLowerCase().includes(needle),
+      )
+      .slice(0, 80);
+  }, [live, query]);
+
+  /*
+   * The galaxy holding the star under the cursor.
+   *
+   * When the pointer is over a star out on the canvas but the panel is showing
+   * folders, the honest thing to highlight is the folder that contains it —
+   * jumping the list into that galaxy on hover would make the panel thrash as
+   * the pointer crossed the board.
+   */
+  const hoveredGalaxyId = hoveredNoteId
+    ? (live.find((note) => note.id === hoveredNoteId)?.galaxyId ?? null)
+    : null;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <PanelHeader backLabel={strings.back}>
+        <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">{strings.notes}</h2>
+        <span className="ml-auto text-[12px] tabular-nums text-ink-dim">{live.length}</span>
+      </PanelHeader>
+
+      <SearchField value={query} onChange={setQuery} label={strings.search} />
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {results ? (
+          results.length === 0 ? (
+            <p className="px-3 py-8 text-center text-[13px] text-ink-dim">{strings.emptyBody}</p>
+          ) : (
+            results.map((note) => (
+              <NoteRow
+                key={note.id}
+                note={note}
+                selected={false}
+                hovered={hoveredNoteId === note.id}
+                untitled={strings.untitled}
+                formatDate={formatDate}
+                onSelect={() => onSelectNote(note.id)}
+                onHover={onHoverNote}
+              />
+            ))
+          )
+        ) : galaxies.length === 0 ? (
+          <div className="px-3 py-10 text-center">
+            <p className="text-[14px] text-ink">{strings.emptyTitle}</p>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-dim">{strings.emptyBody}</p>
+          </div>
+        ) : (
+          galaxies
+            .filter((galaxy) => !galaxy.deletedAt)
+            .map((galaxy) => (
+              <button
+                key={galaxy.id}
+                type="button"
+                onClick={() => onSelectGalaxy(galaxy.id)}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                  hoveredGalaxyId === galaxy.id ? 'bg-overlay' : 'hover:bg-raised'
+                }`}
+              >
+                <GalaxyGlyph galaxy={galaxy} />
+                <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">
+                  {galaxy.name}
+                </span>
+                <span className="shrink-0 text-[12px] tabular-nums text-ink-dim">
+                  {counts.get(galaxy.id) ?? 0}
+                </span>
+                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0 text-ink-dim" aria-hidden="true">
+                  <path
+                    d="m6 3 5 5-5 5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    fill="none"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ))
+        )}
+      </div>
+
+      <div className="grid gap-1.5 border-t border-line p-2">
+        <PanelButton onClick={onCreateNote} label={strings.newNote} />
+        <PanelButton onClick={onCreateGalaxy} label={strings.newGalaxy} subtle />
+      </div>
+    </div>
+  );
+}
+
+/** A galaxy's mark: its colour, ringed the way its core is drawn. */
+function GalaxyGlyph({ galaxy }: { galaxy: Galaxy }) {
+  const core = galaxyCoreFor(galaxy.id);
+  return (
+    <span
+      className="grid h-5 w-5 shrink-0 place-items-center rounded-full"
+      style={{ background: `${galaxy.color}22`, border: `1px solid ${galaxy.color}55` }}
+      aria-hidden="true"
+    >
+      <span
+        className="rounded-full"
+        style={{
+          width: core === 'blackhole' ? 5 : 6,
+          height: core === 'blackhole' ? 5 : 6,
+          background: core === 'blackhole' ? '#000' : galaxy.color,
+          boxShadow: core === 'blackhole' ? `0 0 0 1px ${galaxy.color}` : `0 0 6px ${galaxy.color}`,
+        }}
+      />
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* One galaxy's notes                                                  */
+/* ------------------------------------------------------------------ */
+
+function GalaxyNotes({
+  strings,
+  locale,
+  galaxy,
+  notes,
+  hoveredNoteId,
+  onHoverNote,
+  onBack,
+  onSelectNote,
+  onCreateNote,
+  onUpdateGalaxy,
+  onDeleteGalaxy,
+}: {
+  strings: NotePanelStrings;
+  locale: string;
+  galaxy: Galaxy;
+  notes: Note[];
+  hoveredNoteId: string | null;
+  onHoverNote: (id: string | null) => void;
+  onBack: () => void;
+  onSelectNote: (id: string) => void;
+  onCreateNote: () => void;
+  onUpdateGalaxy: (patch: Partial<Galaxy>) => void;
+  onDeleteGalaxy: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const formatDate = useDateFormatter(locale);
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const sorted = [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    if (!needle) return sorted;
+    return sorted.filter(
+      (note) =>
+        note.title.toLowerCase().includes(needle) ||
+        (note.contentText ?? '').toLowerCase().includes(needle),
+    );
+  }, [notes, query]);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <PanelHeader onBack={onBack} backLabel={strings.back}>
+        <GalaxyGlyph galaxy={galaxy} />
+        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          {galaxy.name}
+        </h2>
+        <button
+          type="button"
+          onClick={() => setSettingsOpen((open) => !open)}
+          aria-label={strings.customise}
+          aria-expanded={settingsOpen}
+          className={`rounded-lg p-1.5 transition-colors hover:bg-raised ${
+            settingsOpen ? 'bg-raised text-ink' : 'text-ink-dim hover:text-ink'
+          }`}
+        >
+          <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+            <circle cx="8" cy="8" r="2.1" stroke="currentColor" strokeWidth="1.4" fill="none" />
+            <path
+              d="M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M12.5 3.5l-1.4 1.4M4.9 11.1l-1.4 1.4"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+      </PanelHeader>
+
+      {settingsOpen ? (
+        <GalaxySettings
+          strings={strings}
+          galaxy={galaxy}
+          onUpdate={onUpdateGalaxy}
+          onDelete={onDeleteGalaxy}
+          onClose={() => setSettingsOpen(false)}
+        />
+      ) : (
+        <SearchField value={query} onChange={setQuery} label={strings.search} />
+      )}
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {visible.length === 0 ? (
+          <p className="px-3 py-8 text-center text-[13px] text-ink-dim">{strings.emptyBody}</p>
+        ) : (
+          visible.map((note) => (
+            <NoteRow
+              key={note.id}
+              note={note}
+              selected={false}
+              hovered={hoveredNoteId === note.id}
+              untitled={strings.untitled}
+              formatDate={formatDate}
+              onSelect={() => onSelectNote(note.id)}
+              onHover={onHoverNote}
+            />
+          ))
+        )}
+      </div>
+
+      <div className="flex items-center justify-between border-t border-line p-2">
+        <span className="pl-1.5 text-[12px] text-ink-dim">
+          {fill(strings.noteCountTemplate, { count: notes.length })}
+        </span>
+        <PanelButton onClick={onCreateNote} label={strings.newNote} compact />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One row.
+ *
+ * Title, preview, date — the Apple Notes triple, and the order matters: the
+ * title is what you scan, the preview is what disambiguates two similar titles,
+ * the date is what you fall back on when both fail.
+ *
+ * `hovered` is driven from the canvas as well as from the mouse, which is why
+ * it is a prop rather than a CSS `:hover`. When a star lights up out there this
+ * row has to light up in here, and it has to scroll itself into view to do it.
+ */
+function NoteRow({
+  note,
+  selected,
+  hovered,
+  untitled,
+  formatDate,
+  onSelect,
+  onHover,
+}: {
+  note: Note;
+  selected: boolean;
+  hovered: boolean;
+  untitled: string;
+  formatDate: (iso: string) => string;
+  onSelect: () => void;
+  onHover: (id: string | null) => void;
+}) {
+  const ref = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (hovered) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [hovered]);
+
+  const body = preview(note);
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      onClick={onSelect}
+      onPointerEnter={() => onHover(note.id)}
+      onPointerLeave={() => onHover(null)}
+      className={`flex w-full gap-2 rounded-lg px-2.5 py-2 text-left transition-colors ${
+        selected ? 'bg-neuron-violet/20' : hovered ? 'bg-overlay' : 'hover:bg-raised'
+      }`}
+    >
+      <AgeDot note={note} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13.5px] font-medium text-ink">
+          {note.title || untitled}
+        </span>
+        <span className="mt-0.5 flex items-baseline gap-1.5">
+          <span className="shrink-0 text-[12px] tabular-nums text-ink-dim">
+            {formatDate(note.updatedAt)}
+          </span>
+          {body ? (
+            <span className="min-w-0 flex-1 truncate text-[12px] text-ink-dim">{body}</span>
+          ) : null}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Galaxy settings                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What a galaxy lets you change.
+ *
+ * Name, colour, and how loudly it is drawn. The core kind is shown but not
+ * editable: it is derived from the galaxy's id so that it is stable forever and
+ * costs no storage, and offering a control that silently could not be honoured
+ * would be worse than showing the value plainly.
+ */
+function GalaxySettings({
+  strings,
+  galaxy,
+  onUpdate,
+  onDelete,
+  onClose,
+}: {
+  strings: NotePanelStrings;
+  galaxy: Galaxy;
+  onUpdate: (patch: Partial<Galaxy>) => void;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const coreNames: Record<GalaxyCore, string> = {
+    blackhole: strings.coreBlackhole,
+    sun: strings.coreSun,
+    pulsar: strings.corePulsar,
+    binary: strings.coreBinary,
+  };
+
+  return (
+    <div className="border-y border-line bg-raised/40 px-3 py-3">
+      <label className="block">
+        <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+          {strings.rename}
+        </span>
+        <input
+          value={galaxy.name}
+          onChange={(event) => onUpdate({ name: event.target.value })}
+          className="mt-1 w-full rounded-lg bg-base px-2.5 py-1.5 text-[13.5px] text-ink focus:outline-none focus:ring-1 focus:ring-neuron-violet"
+        />
+      </label>
+
+      <div className="mt-3">
+        <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+          {strings.colour}
+        </span>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {GALAXY_COLORS.map((colour) => (
+            <button
+              key={colour}
+              type="button"
+              onClick={() => onUpdate({ color: colour })}
+              aria-label={colour}
+              aria-pressed={galaxy.color === colour}
+              className="h-6 w-6 rounded-full transition-transform hover:scale-110"
+              style={{
+                background: colour,
+                boxShadow:
+                  galaxy.color === colour
+                    ? `0 0 0 2px var(--color-base, #050507), 0 0 0 3.5px ${colour}`
+                    : 'none',
+              }}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-3 flex items-center justify-between">
+        <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+          {strings.core}
+        </span>
+        <span className="text-[12.5px] text-ink-soft">{coreNames[galaxyCoreFor(galaxy.id)]}</span>
+      </div>
+
+      <div className="mt-3 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          className="flex-1 rounded-lg bg-raised py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-overlay"
+        >
+          {strings.done}
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          className="rounded-lg px-3 py-1.5 text-[12.5px] font-medium text-danger transition-colors hover:bg-danger/10"
+        >
+          {strings.deleteGalaxy}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Editor                                                              */
 /* ------------------------------------------------------------------ */
 
 function NoteEditor({
   strings,
+  locale,
   note,
-  galaxy,
+  galaxies,
   onBack,
   onChange,
   onDelete,
+  onMove,
 }: {
   strings: NotePanelStrings;
+  locale: string;
   note: Note;
-  galaxy: Galaxy | null;
+  galaxies: Galaxy[];
   onBack: () => void;
   onChange: (patch: { title?: string; contentText?: string }) => void;
   onDelete: () => void;
+  onMove: (galaxyId: string | null) => void;
 }) {
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
+  const [moving, setMoving] = useState(false);
+  const formatDate = useDateFormatter(locale);
 
   // Focus the title when a note opens, but only if it is still untitled —
   // stealing the caret from someone who opened an existing note to read it
@@ -144,38 +756,34 @@ function NoteEditor({
   }, [note.id, note.title]);
 
   const words = (note.contentText ?? '').trim().split(/\s+/).filter(Boolean).length;
+  const galaxy = galaxies.find((candidate) => candidate.id === note.galaxyId) ?? null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-2 border-b border-line px-4 py-3">
+      <PanelHeader onBack={onBack} backLabel={strings.back}>
         <button
           type="button"
-          onClick={onBack}
-          className="-ml-1 rounded-lg p-1.5 text-ink-dim transition-colors hover:bg-raised hover:text-ink"
-          aria-label={strings.back}
+          onClick={() => setMoving((open) => !open)}
+          aria-expanded={moving}
+          className="flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] uppercase tracking-[0.12em] text-ink-dim transition-colors hover:bg-raised hover:text-ink"
         >
-          <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{ background: galaxy?.color ?? '#77778A' }}
+            aria-hidden="true"
+          />
+          <span className="truncate">{galaxy?.name ?? strings.allNotes}</span>
+          <svg viewBox="0 0 16 16" className="h-3 w-3 shrink-0" aria-hidden="true">
             <path
-              d="M10 3 5 8l5 5"
+              d="m4 6 4 4 4-4"
               stroke="currentColor"
-              strokeWidth="1.5"
+              strokeWidth="1.6"
               fill="none"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           </svg>
         </button>
-
-        {galaxy ? (
-          <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.14em] text-ink-dim">
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ background: galaxy.color }}
-              aria-hidden="true"
-            />
-            {galaxy.name}
-          </span>
-        ) : null}
 
         <button
           type="button"
@@ -194,9 +802,51 @@ function NoteEditor({
             />
           </svg>
         </button>
-      </header>
+      </PanelHeader>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4">
+      {moving ? (
+        <div className="border-y border-line bg-raised/40 px-2 py-2">
+          <p className="px-1.5 pb-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+            {strings.moveToGalaxy}
+          </p>
+          <div className="max-h-48 overflow-y-auto">
+            {galaxies
+              .filter((candidate) => !candidate.deletedAt)
+              .map((candidate) => (
+                <button
+                  key={candidate.id}
+                  type="button"
+                  onClick={() => {
+                    onMove(candidate.id);
+                    setMoving(false);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-overlay ${
+                    candidate.id === note.galaxyId ? 'text-ink' : 'text-ink-soft'
+                  }`}
+                >
+                  <GalaxyGlyph galaxy={candidate} />
+                  <span className="min-w-0 flex-1 truncate">{candidate.name}</span>
+                  {candidate.id === note.galaxyId ? (
+                    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
+                      <path
+                        d="m3.5 8.5 3 3 6-7"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        fill="none"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  ) : null}
+                </button>
+              ))}
+          </div>
+        </div>
+      ) : null}
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
+        <p className="pb-2 text-[11.5px] text-ink-dim">{formatDate(note.updatedAt)}</p>
+
         {/*
           A textarea rather than an input, so a long title wraps instead of
           scrolling sideways. It auto-grows, because a title you cannot see all
@@ -208,7 +858,7 @@ function NoteEditor({
           onChange={(event) => onChange({ title: event.target.value })}
           placeholder={strings.titlePlaceholder}
           rows={1}
-          className="w-full resize-none bg-transparent text-[19px] font-medium leading-snug tracking-[-0.01em] text-ink placeholder:text-ink-dim focus:outline-none"
+          className="w-full resize-none bg-transparent text-[19px] font-semibold leading-snug tracking-[-0.015em] text-ink placeholder:text-ink-dim focus:outline-none"
           onInput={(event) => {
             const el = event.currentTarget;
             el.style.height = 'auto';
@@ -233,164 +883,24 @@ function NoteEditor({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Lists                                                               */
-/* ------------------------------------------------------------------ */
-
-function GalaxyNotes({
-  strings,
-  galaxy,
-  notes,
-  onBack,
-  onSelectNote,
-  onCreateNote,
-}: {
-  strings: NotePanelStrings;
-  galaxy: Galaxy;
-  notes: Note[];
-  onBack: () => void;
-  onSelectNote: (id: string) => void;
-  onCreateNote: () => void;
-}) {
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-2 border-b border-line px-4 py-3">
-        <button
-          type="button"
-          onClick={onBack}
-          className="-ml-1 rounded-lg p-1.5 text-ink-dim transition-colors hover:bg-raised hover:text-ink"
-          aria-label={strings.back}
-        >
-          <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
-            <path
-              d="M10 3 5 8l5 5"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </button>
-        <span
-          className="h-2 w-2 rounded-full"
-          style={{ background: galaxy.color }}
-          aria-hidden="true"
-        />
-        <h2 className="text-sm font-medium text-ink">{galaxy.name}</h2>
-        <span className="ml-auto text-[11px] text-ink-dim">
-          {fill(strings.noteCountTemplate, { count: notes.length })}
-        </span>
-      </header>
-
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {notes.map((note) => (
-          <button
-            key={note.id}
-            type="button"
-            onClick={() => onSelectNote(note.id)}
-            className="group w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-raised"
-          >
-            <span className="block truncate text-[13.5px] text-ink">
-              {note.title || strings.untitled}
-            </span>
-            {note.contentText ? (
-              <span className="mt-0.5 block truncate text-[12px] text-ink-dim">
-                {note.contentText}
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </div>
-
-      <div className="border-t border-line p-2">
-        <PanelButton onClick={onCreateNote} label={strings.newNote} />
-      </div>
-    </div>
-  );
-}
-
-function GalaxyList({
-  strings,
-  galaxies,
-  notes,
-  onSelectGalaxy,
-  onCreateGalaxy,
-  onCreateNote,
-}: {
-  strings: NotePanelStrings;
-  galaxies: Galaxy[];
-  notes: Note[];
-  onSelectGalaxy: (id: string) => void;
-  onCreateGalaxy: () => void;
-  onCreateNote: () => void;
-}) {
-  const counts = new Map<string, number>();
-  for (const note of notes) {
-    if (note.deletedAt || !note.galaxyId) continue;
-    counts.set(note.galaxyId, (counts.get(note.galaxyId) ?? 0) + 1);
-  }
-
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="border-b border-line px-4 py-3">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-dim">
-          {strings.notes}
-        </h2>
-      </header>
-
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {galaxies.length === 0 ? (
-          <div className="px-3 py-8 text-center">
-            <p className="text-sm text-ink">{strings.emptyTitle}</p>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-dim">
-              {strings.emptyBody}
-            </p>
-          </div>
-        ) : (
-          galaxies.map((galaxy) => (
-            <button
-              key={galaxy.id}
-              type="button"
-              onClick={() => onSelectGalaxy(galaxy.id)}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-raised"
-            >
-              <span
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                style={{ background: galaxy.color }}
-                aria-hidden="true"
-              />
-              <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{galaxy.name}</span>
-              <span className="shrink-0 text-[11px] tabular-nums text-ink-dim">
-                {counts.get(galaxy.id) ?? 0}
-              </span>
-            </button>
-          ))
-        )}
-      </div>
-
-      <div className="grid gap-1.5 border-t border-line p-2">
-        <PanelButton onClick={onCreateNote} label={strings.newNote} />
-        <PanelButton onClick={onCreateGalaxy} label={strings.newGalaxy} subtle />
-      </div>
-    </div>
-  );
-}
-
 function PanelButton({
   onClick,
   label,
   subtle,
+  compact,
 }: {
   onClick: () => void;
   label: string;
   subtle?: boolean;
+  compact?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center justify-center gap-1.5 rounded-lg py-2.5 text-[13px] font-medium transition-colors ${
+      className={`flex items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium transition-colors ${
+        compact ? 'px-3 py-1.5' : 'w-full py-2.5'
+      } ${
         subtle
           ? 'text-ink-dim hover:bg-raised hover:text-ink'
           : 'bg-neuron-violet/15 text-neuron-violet hover:bg-neuron-violet/25'

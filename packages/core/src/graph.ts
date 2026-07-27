@@ -5,6 +5,7 @@
  * the render loop and inside the layout worker, so they avoid building
  * intermediate arrays where an index will do.
  */
+import { stellarForAge } from './palette';
 import type { Edge, Graph, GraphEdge, GraphNode, Note, Point } from './types';
 
 /* ------------------------------------------------------------------ */
@@ -18,13 +19,20 @@ import type { Edge, Graph, GraphEdge, GraphNode, Note, Point } from './types';
  * than defended against on every frame — one pass now beats a null check per
  * edge per frame.
  */
-export function buildGraph(notes: Note[], edges: Edge[]): Graph {
+export function buildGraph(notes: Note[], edges: Edge[], now: number = Date.now()): Graph {
   const nodes: GraphNode[] = [];
   const index = new Map<string, number>();
 
   for (const note of notes) {
     if (note.deletedAt) continue;
     index.set(note.id, nodes.length);
+
+    // A star's colour is its age, not a stored preference. Deriving it here
+    // means a note cools on its own as it goes untouched, and editing one
+    // makes it burn white again without anything having to remember to
+    // rewrite a colour field.
+    const age = stellarForAge(note.updatedAt, now);
+
     nodes.push({
       id: note.id,
       x: note.x,
@@ -37,11 +45,16 @@ export function buildGraph(notes: Note[], edges: Edge[]): Graph {
       degree: 0,
       fixed: note.isPinned || note.isLocked,
       color: note.style.color,
-      glow: note.style.glow ?? note.style.color,
+      glow: age.color,
       label: note.title,
+      // Capped hard: the card shows a few lines, and carrying a megabyte of
+      // rich text onto a render node would defeat the point of the flat graph.
+      body: (note.contentText ?? '').slice(0, 240),
       shape: note.style.shape,
       intensity: note.style.intensity,
       hidden: note.isHidden,
+      decay: age.decay,
+      swell: age.swell,
       galaxyId: note.galaxyId,
     });
   }

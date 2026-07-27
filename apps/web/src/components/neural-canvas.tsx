@@ -37,6 +37,13 @@ export interface NeuralCanvasProps {
     moves: Array<{ noteId: string; galaxyId: string | null; x: number; y: number }>,
   ) => void;
   onGalaxyOpen?: (galaxyId: string) => void;
+  onGalaxyMove?: (galaxyId: string, x: number, y: number) => void;
+  /** The pointer moved onto or off a star. Drives the panel's highlight. */
+  onHoverChange?: (id: string | null) => void;
+  /** A star was clicked, opening (or closing) its single card. */
+  onNodeActivate?: (id: string | null) => void;
+  /** Notes were dropped into Gargantua. */
+  onNotesDestroyed?: (ids: string[]) => void;
   /** Receives the engine so a parent toolbar can drive zoom/fit. */
   engineRef?: (engine: CanvasEngine | null) => void;
 }
@@ -56,6 +63,10 @@ export function NeuralCanvas({
   onZoomChange,
   onGalaxyChange,
   onGalaxyOpen,
+  onGalaxyMove,
+  onHoverChange,
+  onNodeActivate,
+  onNotesDestroyed,
   engineRef,
 }: NeuralCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -73,6 +84,10 @@ export function NeuralCanvas({
     onZoomChange,
     onGalaxyChange,
     onGalaxyOpen,
+    onGalaxyMove,
+    onHoverChange,
+    onNodeActivate,
+    onNotesDestroyed,
   });
   handlers.current = {
     onSelectionChange,
@@ -83,6 +98,10 @@ export function NeuralCanvas({
     onZoomChange,
     onGalaxyChange,
     onGalaxyOpen,
+    onGalaxyMove,
+    onHoverChange,
+    onNodeActivate,
+    onNotesDestroyed,
   };
 
   /* ---------------------------------------------------------------- */
@@ -110,6 +129,10 @@ export function NeuralCanvas({
         onViewportChange: (viewport) => handlers.current.onZoomChange?.(viewport.zoom),
         onGalaxyChange: (moves) => handlers.current.onGalaxyChange?.(moves),
         onGalaxyOpen: (galaxyId) => handlers.current.onGalaxyOpen?.(galaxyId),
+        onGalaxyMove: (galaxyId, x, y) => handlers.current.onGalaxyMove?.(galaxyId, x, y),
+        onHoverChange: (id) => handlers.current.onHoverChange?.(id),
+        onNodeActivate: (id) => handlers.current.onNodeActivate?.(id),
+        onNotesDestroyed: (ids) => handlers.current.onNotesDestroyed?.(ids),
       },
     );
 
@@ -151,13 +174,25 @@ export function NeuralCanvas({
   /* Data & options                                                    */
   /* ---------------------------------------------------------------- */
 
+  /*
+   * Notes and galaxies are fed in through two separate effects, deliberately.
+   *
+   * Combined, every note edit also re-applied the whole galaxy set — and
+   * `setData` already re-measures galaxies from their members, so each edit
+   * paid for that work twice. Split, a note change runs only `setData` (which
+   * fast-paths a text-only edit to a linear patch) and a galaxy change runs
+   * only `setGalaxies`.
+   *
+   * Order is guaranteed on mount: effects fire in declaration order, so the
+   * notes exist before anything tries to measure a galaxy from them.
+   */
   useEffect(() => {
-    if (!ready) return;
-    engine.current?.setData(notes, edges);
-    // Applied after the notes: a galaxy's centre and radius are measured from
-    // its members, so the members have to exist first.
-    if (galaxies) engine.current?.setGalaxies(galaxies);
-  }, [ready, notes, edges, galaxies]);
+    if (ready) engine.current?.setData(notes, edges);
+  }, [ready, notes, edges]);
+
+  useEffect(() => {
+    if (ready && galaxies) engine.current?.setGalaxies(galaxies);
+  }, [ready, galaxies]);
 
   useEffect(() => {
     if (ready && options) engine.current?.setOptions(options);

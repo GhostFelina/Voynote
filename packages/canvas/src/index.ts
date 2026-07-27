@@ -25,3 +25,10 @@ export {
   type Surface,
 } from './renderer';
 export { CanvasEngine, type EngineCallbacks, type EngineOptions } from './engine';
+export {
+  GargantuaLayer,
+  GARGANTUA_INFLUENCE,
+  DEFAULT_GARGANTUA,
+  type GargantuaFrame,
+  type GargantuaSettings,
+} from './gargantua-gl';

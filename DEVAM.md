@@ -1,0 +1,128 @@
+# Voynote — devam notu
+
+**Son güncelleme:** 2026-07-27
+**Dal:** `main` (commit atılmadı, çalışma ağacında duruyor)
+**Çalıştırma:** `npm run dev` → http://localhost:3000/tr/demo
+
+Bu dosya, oturum yarıda kalırsa kaldığı yerden devam edebilmek içindir.
+Kod içindeki yorumlar *neden* sorusunu zaten anlatıyor; burada yalnızca
+**durum** ve **sıradaki iş** var.
+
+---
+
+## 1. Kök sorun: donma (ÇÖZÜLDÜ)
+
+Tek satırdı — `packages/canvas/src/renderer.ts`, `drawGalaxyLabel` içinde:
+
+```js
+ctx.shadowBlur = 8 * scale;   // scale = 1 / zoom
+```
+
+Canvas2D'de `shadowBlur` **transform'a tabi değildir**, çıktı pikseli
+cinsindendir. Galaksi görünümünde zoom ≈ 0.096 olduğu için bu 83 piksellik
+gölge bulanıklığına dönüşüyordu ve etiketler harf harf çizildiği için kare
+başına ~100 kez uygulanıyordu.
+
+| durum | kare süresi |
+|---|---|
+| önce | **>5000 ms** (8 kare 45 sn'de bitmedi) |
+| sonra | **16.6 ms / 60 fps** |
+
+Zoom açıldıkça kötüleşiyordu (`MIN_ZOOM`'da 400 px → tam kilitlenme).
+
+**Çözüm:** galaksi etiketleri artık dünya transform'u kaldırılmış hâlde,
+**ekran uzayında** çiziliyor (`drawGalaxyOverlay` sonundaki blok). Harf
+genişlikleri `labelLayouts` ile önbelleğe alındı (kare başına ~200
+`measureText` → 0).
+
+### Ölçüm tuzağı — dikkat
+
+Sekme arka plandayken Chrome `requestAnimationFrame`'i **askıya alır** ve
+`setTimeout`'u 1 sn'ye kelepçeler. Bu, "donma" gibi görünen sahte ölçümler
+üretti. Ölçmeden önce mutlaka kontrol et:
+
+```js
+document.visibilityState  // 'visible' olmalı
+```
+
+---
+
+## 2. Diğer performans işleri (ÇÖZÜLDÜ)
+
+- **Tuş başına tam grafik yeniden kurulumu.** Ölçüldü: 109 notta ~7 ms/karakter.
+  `engine.setData` artık fark alıyor (`canPatchInPlace` / `patchInPlace`);
+  yalnızca metin değiştiyse yerinde yama yapıyor, quadtree ve galaksi ölçümüne
+  hiç dokunmuyor.
+- **Çift `setGalaxies`.** `neural-canvas.tsx` içinde tek effect notları ve
+  galaksileri birlikte besliyordu; ikiye ayrıldı.
+- **Boşta 60 fps.** Saat güdümlü (ambient) kareler 30 fps'e kelepçelendi
+  (`AMBIENT_FRAME_MS`). Kullanıcı etkileşimi tam hızda kalıyor.
+- **500 ms zoom polling `setInterval`** kaldırıldı; `onZoomChange` kullanılıyor.
+- **`setGalaxies` O(galaksi × not)** idi, tek geçişte bucket'lamaya çevrildi.
+
+---
+
+## 3. Görsel/işlev değişiklikleri (ÇÖZÜLDÜ)
+
+- **Kutular tamamen kaldırıldı.** `drawNodeBodies` yok. Not her zoom'da yıldız.
+  Tıklanınca **yalnızca o notta** kart açılıyor (`drawOpenCard`), üzerine
+  gelinince ekran uzayında etiket (`drawHoverLabel`).
+- **Yıldızlar ekran uzayında**, keskin beyaz nokta çekirdek + dar hale
+  (`drawStars`). Boyut ekran pikseli olduğu için `GlowCache` artık zoom'la
+  thrash etmiyor.
+- **Yaşa göre yıldız ölümü:** `stellarForAge` (`packages/core/src/palette.ts`).
+  beyaz → sarı → kehribar → turuncu → kızıl, `decay` (sönme) ve `swell`
+  (kızıl dev şişmesi) ile. `buildGraph` `updatedAt`'ten türetiyor.
+  Demo verisinde yaşlar `ageFor()` ile şimdiye göre dağıtılıyor.
+- **Galaksiler üst üste binmiyor:** `separateGalaxies` (core/galaxy.ts) —
+  kesişen çiftlerin yarıçapı orantılı küçültülüyor, konum kaydırılmıyor.
+- **Galaksi çekirdekleri çeşitli:** `galaxyCoreFor(id)` → `blackhole | sun |
+  pulsar | binary`. Boyut hem galaksi yarıçapına oranla hem de **ekran
+  pikselinde** kelepçeli, yani ne kayboluyor ne taşıyor.
+- **Gargantua** — silme kovası. BlackHolock'un **gerçek shader'ı** taşındı:
+  `packages/canvas/src/gargantua-gl.ts` (WebGL2 katmanı,
+  `apps/web/src/components/gargantua-layer.tsx`). Ayarlar kullanıcının kendi
+  kayıtlı `settings.json`'ından alındı:
+  `~/Library/Application Support/@blackholock/desktop/settings.json`
+  → style 0 (classic), accent crimson `[1.0, 0.34, 0.2]`, disc 2.0,
+  speed 3.1, inclination 8, doppler 0.48, stars 1.05.
+  Nota sürükleyip bırakınca siliniyor (`onNotesDestroyed`).
+- **Sağ panel Apple Notes referanslı** yeniden yazıldı (`note-panel.tsx`):
+  klasör(galaksi) → not listesi → editör, arama, başlık+önizleme+tarih satırı,
+  yaş noktası, galaksi ayarları, "galaksiye taşı" seçici.
+- **İki yönlü bağ:** canvas'ta yıldıza gelince listede satır vurgulanıp
+  görünüre kaydırılıyor; listeden seçince canvas'ta nişangâh
+  (`drawLocator`) + kamera hareketi.
+- **i18n:** 10 dilin hepsine 12 yeni anahtar eklendi, `npm run i18n:check` temiz.
+
+---
+
+## 4. SIRADAKİ İŞ (yapılmadı)
+
+1. **Gargantua'yı mouse ile konumlandırma** — kullanıcı isteği. Motorda
+   `gargantua` şu an `placeGargantua()` ile türetiliyor; kullanıcı sürüklerse
+   `isPinned` benzeri bir kilit gerekiyor ki yeniden hesaplanmasın.
+2. **Gargantua görsel ayarları paneli** — parlaklık, disk hızı, yoğunluk
+   (doppler), renk, mercek etkisi (suction/intensity). `GargantuaLayer.render`
+   şu an sabit değerler yazıyor; bunları prop'a çevir.
+3. **Nöron bağlantısı / ışık ayarı arayüzü** — `RenderOptions.linkStrength` ve
+   `glowStrength` motorda hazır, henüz arayüze bağlanmadı.
+4. **Vercel'e deploy** — proje henüz Vercel'de yok, kullanıcı eklenmesini
+   istedi.
+5. Uzak zoom'da galaksi etiketleri üst üste biniyor; ekran yarıçapı ada
+   yetmiyorsa etiketi gizle.
+6. `apps/mobile` typecheck'i bağımlılıkları kurulu olmadığı için kırık
+   (önceden beri). `npm run typecheck` bu yüzden kırmızı; web/core/canvas temiz.
+
+---
+
+## 5. Doğrulama
+
+```bash
+npx tsc --noEmit -p packages/core/tsconfig.json     # temiz
+npx tsc --noEmit -p packages/canvas/tsconfig.json   # temiz
+npx tsc --noEmit -p apps/web/tsconfig.json          # temiz
+npm run i18n:check                                  # temiz
+```
+
+Tarayıcıda ölçerken sekmenin görünür olduğundan emin ol (bkz. §1).

@@ -25,7 +25,15 @@
  * Everything else — culling, LOD, sprite caching — lives one layer down in the
  * renderer; this file is about *when* to draw, not *what*.
  */
-import { CANVAS, buildGraph, galaxyAt, measureGalaxy, relocateToGalaxy } from '@voynote/core';
+import {
+  CANVAS,
+  buildGraph,
+  galaxyAt,
+  measureGalaxy,
+  relocateToGalaxy,
+  separateGalaxies,
+  stellarForAge,
+} from '@voynote/core';
 import type { Edge, Galaxy, Graph, HitTarget, Note, Point } from '@voynote/core';
 
 import { ForceLayout, type LayoutBody, type LayoutLink } from './layout';
@@ -54,6 +62,12 @@ export interface EngineCallbacks {
   ) => void;
   /** A galaxy was activated — double-clicked, or clicked while zoomed out. */
   onGalaxyOpen?: (galaxyId: string) => void;
+  /** A galaxy itself was dragged to a new centre. */
+  onGalaxyMove?: (galaxyId: string, x: number, y: number) => void;
+  /** Notes were dropped into Gargantua and should be destroyed. */
+  onNotesDestroyed?: (ids: string[]) => void;
+  /** A star was clicked; the UI opens a card for exactly this one. */
+  onNodeActivate?: (id: string | null) => void;
 }
 
 export interface EngineOptions extends Partial<RenderOptions> {
@@ -96,6 +110,47 @@ export class CanvasEngine {
   private frameHandle: number | null = null;
   private lastFrameTime = 0;
   private startTime = now();
+
+  /**
+   * Where the wastebasket sits, in world space.
+   *
+   * Recomputed with the galaxies so it always sits *outside* the board rather
+   * than at a fixed coordinate that a growing board would eventually swallow.
+   */
+  private gargantua: { x: number; y: number; radius: number } | null = null;
+  /**
+   * Where the user dragged it, if they ever did.
+   *
+   * `placeGargantua` derives a sensible spot from the board's extent, which is
+   * right until somebody deliberately moves the hole — after which recomputing
+   * would drag it back on the next edit. Once this is set, the derivation only
+   * supplies the radius.
+   */
+  private gargantuaPlacement: { x: number; y: number } | null = null;
+  /** True while a drag is hovering over Gargantua. */
+  private trashArmed = false;
+  /** Grab offset while the hole itself is being dragged. */
+  private gargantuaDrag: { dx: number; dy: number } | null = null;
+
+  /** The reticle the panel raises to point at a row's counterpart. */
+  private locator: { id: string; at: number } | null = null;
+  /** The single note whose card is open on the canvas. */
+  private openCardId: string | null = null;
+
+  /** Galaxy being dragged, with the offset from its centre to the grab point. */
+  private galaxyDrag: { id: string; dx: number; dy: number } | null = null;
+
+  /**
+   * The inputs `setData` last saw.
+   *
+   * Kept so a call can ask "did anything the renderer cares about actually
+   * change?" — see `setData`.
+   */
+  private lastNotes: Note[] | null = null;
+  private lastEdges: Edge[] | null = null;
+
+  /** Timestamp of the last ambient (clock-driven) frame. See `frame`. */
+  private lastAmbientFrame = 0;
 
   private options: EngineOptions = {};
   private callbacks: EngineCallbacks = {};
@@ -229,8 +284,24 @@ export class CanvasEngine {
      * symptom was that the board only animated while you were zooming — the
      * one time something called `invalidate()`.
      */
+    /*
+     * Ambient animation runs at half rate.
+     *
+     * The nebula drifts, galaxies turn at 0.012 rad/s and neurons scintillate —
+     * all real, all continuous, and none of it fast enough for anyone to tell
+     * 30fps from 60. Redrawing the whole board sixty times a second so that a
+     * galaxy can rotate by four thousandths of a degree is how a notes app ends
+     * up spinning a laptop fan while the user reads.
+     *
+     * Anything the user is *driving* — a pan, a drag, a zoom — sets `dirty` and
+     * bypasses this entirely, so interaction stays at the full frame rate where
+     * the difference is genuinely visible.
+     */
     const animating = this.hasContinuousAnimation && !this.options.reduceMotion;
-    if (animating) this.dirty = true;
+    if (animating && timestamp - this.lastAmbientFrame >= AMBIENT_FRAME_MS) {
+      this.lastAmbientFrame = timestamp;
+      this.dirty = true;
+    }
 
     // Retire finished birth animations, and keep drawing while any is running.
     if (this.births.size > 0) {
@@ -251,6 +322,10 @@ export class CanvasEngine {
         theme: this.options.theme ?? 'oled',
         births: this.births,
         now: timestamp,
+        gargantua: this.gargantua,
+        trashArmed: this.trashArmed,
+        locator: this.locator,
+        openCardId: this.openCardId,
         selection: this.selection,
         hovered: this.hovered,
         focus: this.focus,
@@ -270,7 +345,42 @@ export class CanvasEngine {
   /* Data                                                              */
   /* ---------------------------------------------------------------- */
 
+  /**
+   * Replace the board contents.
+   *
+   * ### Why this bothers to diff
+   *
+   * The UI holds notes in React state, so *any* edit produces a new array and
+   * this method is called again. Typing a single character in the editor was
+   * therefore rebuilding the entire graph, rebuilding the spatial index,
+   * re-measuring every galaxy from its members and recomputing the axon list —
+   * twice, because the caller then re-applied the galaxies as well. Measured on
+   * a 109-note board that was ~7ms *per keystroke*; on a board of a thousand it
+   * would be seventy, which is not a text editor any more.
+   *
+   * The fix is to notice that almost every edit changes only what a note
+   * *says*. Titles, body text, colours and intensities are per-node fields the
+   * renderer reads directly — they can be patched onto the existing nodes in
+   * one pass. Nothing downstream depends on them: not the quadtree, which
+   * indexes geometry; not the galaxy measurements, which are positional; not
+   * the axon weights, which are topological.
+   *
+   * So the expensive path runs only when the *structure* changed — a note
+   * added, removed, moved, resized, or re-homed to another galaxy — and the
+   * common case is a linear patch with no allocation at all.
+   */
   setData(notes: Note[], edges: Edge[]): void {
+    if (this.lastNotes && this.lastEdges && this.canPatchInPlace(notes, edges)) {
+      this.patchInPlace(notes);
+      this.lastNotes = notes;
+      this.lastEdges = edges;
+      this.invalidate();
+      return;
+    }
+
+    this.lastNotes = notes;
+    this.lastEdges = edges;
+
     this.graph = buildGraph(notes, edges);
     this.index.rebuild(this.graph.nodes);
 
@@ -297,6 +407,69 @@ export class CanvasEngine {
   }
 
   /**
+   * Is the difference between these arrays and the last ones purely textual?
+   *
+   * Deliberately conservative: anything it is not certain about falls through
+   * to the full rebuild, so the worst case of being wrong here is the old
+   * behaviour rather than a stale canvas.
+   */
+  private canPatchInPlace(notes: Note[], edges: Edge[]): boolean {
+    const previous = this.lastNotes!;
+    if (notes === previous) return true;
+    if (notes.length !== previous.length) return false;
+
+    // Edges are compared by identity only. They are rewritten far less often
+    // than notes, and a changed edge list means topology, which is a rebuild.
+    if (edges !== this.lastEdges) return false;
+
+    for (let i = 0; i < notes.length; i++) {
+      const next = notes[i]!;
+      const last = previous[i]!;
+      if (next === last) continue;
+
+      if (
+        next.id !== last.id ||
+        next.x !== last.x ||
+        next.y !== last.y ||
+        next.width !== last.width ||
+        next.height !== last.height ||
+        next.galaxyId !== last.galaxyId ||
+        next.isHidden !== last.isHidden ||
+        next.isPinned !== last.isPinned ||
+        next.isLocked !== last.isLocked ||
+        // A soft delete removes the node from the graph entirely.
+        Boolean(next.deletedAt) !== Boolean(last.deletedAt) ||
+        next.style.shape !== last.style.shape
+      ) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /** Copy the cheap per-node fields across without touching any index. */
+  private patchInPlace(notes: Note[]): void {
+    for (const note of notes) {
+      const index = this.graph.index.get(note.id);
+      if (index === undefined) continue;
+      const node = this.graph.nodes[index]!;
+
+      node.label = note.title;
+      node.body = (note.contentText ?? '').slice(0, 240);
+      node.color = note.style.color;
+      node.intensity = note.style.intensity;
+
+      // Ageing is derived from `updatedAt`, and editing a note resets it — so
+      // a note visibly burns white again the moment you touch it.
+      const age = stellarForAge(note.updatedAt);
+      node.glow = age.color;
+      node.decay = age.decay;
+      node.swell = age.swell;
+    }
+  }
+
+  /**
    * Replace the galaxy set.
    *
    * Each galaxy's centre and radius are recomputed from its actual members, so
@@ -306,19 +479,176 @@ export class CanvasEngine {
    * the notes it contains.
    */
   setGalaxies(galaxies: readonly Galaxy[]): void {
-    this.galaxies = galaxies.map((galaxy) => {
-      const members = this.graph.nodes.filter((node) => node.galaxyId === galaxy.id);
-      const stats = measureGalaxy(galaxy, members);
+    // One pass to bucket members by galaxy, rather than a `filter` per galaxy.
+    // The old version was O(galaxies × notes) and ran on every data change.
+    const members = new Map<string, typeof this.graph.nodes>();
+    for (const node of this.graph.nodes) {
+      if (!node.galaxyId) continue;
+      const bucket = members.get(node.galaxyId);
+      if (bucket) bucket.push(node);
+      else members.set(node.galaxyId, [node]);
+    }
+
+    const measured = galaxies.map((galaxy) => {
+      const own = members.get(galaxy.id) ?? [];
+      const stats = measureGalaxy(galaxy, own);
       return {
         ...galaxy,
-        x: members.length > 0 ? stats.centroid.x : galaxy.x,
-        y: members.length > 0 ? stats.centroid.y : galaxy.y,
+        // A galaxy the user has placed by hand keeps its centre; one that has
+        // never been moved follows its notes. Without this, dragging a galaxy
+        // was undone by the next measurement.
+        x: galaxy.isPinned ? galaxy.x : own.length > 0 ? stats.centroid.x : galaxy.x,
+        y: galaxy.isPinned ? galaxy.y : own.length > 0 ? stats.centroid.y : galaxy.y,
         radius: stats.radius,
       };
     });
+
+    // Discs must never intersect: two overlapping galaxies read as one smear
+    // with two names in it, and the whole galaxy view stops meaning anything.
+    this.galaxies = separateGalaxies(measured);
+
+    this.placeGargantua();
     this.recomputeGalaxyLinks();
     this.hasContinuousAnimation = this.wantsContinuousFrames();
     this.invalidate();
+  }
+
+  /**
+   * Park the wastebasket outside the board.
+   *
+   * Derived from the current extent rather than fixed, so it is always well
+   * clear of the outermost galaxy however far the board grows — you should
+   * have to travel to throw something away, and you should never hit it by
+   * accident while arranging notes.
+   */
+  private placeGargantua(): void {
+    if (this.galaxies.length === 0) {
+      this.gargantua = null;
+      return;
+    }
+
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let reach = 0;
+
+    for (const galaxy of this.galaxies) {
+      if (galaxy.deletedAt) continue;
+      maxX = Math.max(maxX, galaxy.x + galaxy.radius);
+      minY = Math.min(minY, galaxy.y - galaxy.radius);
+      maxY = Math.max(maxY, galaxy.y + galaxy.radius);
+      reach = Math.max(reach, galaxy.radius);
+    }
+
+    if (!Number.isFinite(maxX)) {
+      this.gargantua = null;
+      return;
+    }
+
+    const radius = Math.max(260, reach * 0.7);
+    this.gargantua = {
+      x: this.gargantuaPlacement?.x ?? maxX + radius * 3.4,
+      y: this.gargantuaPlacement?.y ?? (minY + maxY) / 2,
+      radius,
+    };
+  }
+
+  /**
+   * Put Gargantua somewhere by hand.
+   *
+   * Pins it: from here on the derived position is ignored and only the radius
+   * keeps tracking the size of the board.
+   */
+  setGargantuaPosition(x: number, y: number): void {
+    this.gargantuaPlacement = { x, y };
+    if (this.gargantua) this.gargantua = { ...this.gargantua, x, y };
+    this.invalidate();
+  }
+
+  /** Hand it back to the automatic placement. */
+  resetGargantuaPosition(): void {
+    this.gargantuaPlacement = null;
+    this.placeGargantua();
+    this.invalidate();
+  }
+
+  /**
+   * Is this world point on the hole itself?
+   *
+   * Tighter than `overGargantua`, which is the *capture* radius used when
+   * releasing a note. Grabbing has to mean the visible body, or panning near
+   * the hole would pick it up instead.
+   */
+  private onGargantua(world: Point): boolean {
+    const g = this.gargantua;
+    if (!g) return false;
+    return Math.hypot(world.x - g.x, world.y - g.y) < g.radius * 1.5;
+  }
+
+  getGargantua(): { x: number; y: number; radius: number } | null {
+    return this.gargantua;
+  }
+
+  /** True while a drag is hovering over the wastebasket. Drives its flare. */
+  isTrashArmed(): boolean {
+    return this.trashArmed;
+  }
+
+  /** Is a world point inside Gargantua's capture radius? */
+  private overGargantua(world: Point): boolean {
+    const g = this.gargantua;
+    if (!g) return false;
+    // Generous: the disc reads as much bigger than the shadow, so anything
+    // released inside the visible disc should be swallowed.
+    return Math.hypot(world.x - g.x, world.y - g.y) < g.radius * 2.6;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Panel coordination                                                */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * Point the camera and a reticle at something the panel selected.
+   *
+   * The two halves of the workspace have to agree on what is being discussed;
+   * this is the canvas half of that contract.
+   */
+  setLocator(id: string | null, animate = true): void {
+    if (!id) {
+      this.locator = null;
+      this.invalidate();
+      return;
+    }
+
+    this.locator = { id, at: now() };
+
+    if (this.graph.index.has(id)) this.focusNode(id, animate);
+    else if (this.galaxies.some((galaxy) => galaxy.id === id)) this.zoomToGalaxy(id, animate);
+
+    this.invalidate();
+  }
+
+  /**
+   * Light a star because the pointer is over its row in the panel.
+   *
+   * The inverse of `onHoverChange`, and the other half of keeping the two views
+   * agreed. Does not fire the callback: the panel already knows what it is
+   * hovering, and echoing it back would be a loop.
+   */
+  setHovered(id: string | null): void {
+    if (this.hovered === id) return;
+    this.hovered = id;
+    this.invalidate();
+  }
+
+  /** Open the card for exactly one note, or close it. */
+  setOpenCard(id: string | null): void {
+    this.openCardId = id;
+    this.invalidate();
+  }
+
+  getOpenCard(): string | null {
+    return this.openCardId;
   }
 
   getGalaxies(): readonly Galaxy[] {
@@ -535,9 +865,43 @@ export class CanvasEngine {
       return;
     }
 
+    const grabWorld = this.viewport.toWorld(screen.x, screen.y);
+
+    // The hole itself is draggable, so it can be parked wherever suits the
+    // board. Tested before galaxies because it lives outside all of them.
+    if (this.onGargantua(grabWorld)) {
+      const g = this.gargantua!;
+      this.gargantuaDrag = { dx: grabWorld.x - g.x, dy: grabWorld.y - g.y };
+      this.mode = 'dragging';
+      this.interacting = true;
+      this.invalidate();
+      return;
+    }
+
+    // Empty space *inside* a galaxy drags the galaxy itself, but only once you
+    // are far enough out that the galaxy is the thing you are looking at.
+    // Closer in, the same gesture has to stay a pan, or arranging notes becomes
+    // impossible.
+    if (this.viewport.zoom < CANVAS.LOD_LABEL_THRESHOLD) {
+      const galaxy = galaxyAt(grabWorld, this.galaxies);
+      if (galaxy) {
+        this.galaxyDrag = { id: galaxy.id, dx: grabWorld.x - galaxy.x, dy: grabWorld.y - galaxy.y };
+        this.mode = 'dragging';
+        this.interacting = true;
+        this.invalidate();
+        return;
+      }
+    }
+
     if (!modifiers.shift && this.selection.size > 0) {
       this.selection.clear();
       this.callbacks.onSelectionChange?.([]);
+    }
+    // Clicking empty space dismisses the open card, the same way clicking away
+    // from a popover closes it anywhere else.
+    if (this.openCardId) {
+      this.openCardId = null;
+      this.callbacks.onNodeActivate?.(null);
     }
     this.mode = 'panning';
     this.interacting = true;
@@ -557,12 +921,55 @@ export class CanvasEngine {
         break;
 
       case 'dragging': {
+        const world = this.viewport.toWorld(screen.x, screen.y);
+
+        if (this.gargantuaDrag) {
+          this.setGargantuaPosition(
+            world.x - this.gargantuaDrag.dx,
+            world.y - this.gargantuaDrag.dy,
+          );
+          break;
+        }
+
+        // Moving a whole galaxy, rather than the notes inside one.
+        if (this.galaxyDrag) {
+          const dragged = this.galaxyDrag;
+          const index = this.galaxies.findIndex((galaxy) => galaxy.id === dragged.id);
+          if (index >= 0) {
+            const galaxy = this.galaxies[index]!;
+            const nextX = world.x - dragged.dx;
+            const nextY = world.y - dragged.dy;
+            // Carry the members with it, so a galaxy stays made of its notes.
+            const shiftX = nextX - galaxy.x;
+            const shiftY = nextY - galaxy.y;
+            for (const node of this.graph.nodes) {
+              if (node.galaxyId !== galaxy.id) continue;
+              node.x += shiftX;
+              node.y += shiftY;
+              this.index.update(node.id, {
+                x: node.x,
+                y: node.y,
+                width: node.width,
+                height: node.height,
+              });
+            }
+            this.galaxies[index] = { ...galaxy, x: nextX, y: nextY, isPinned: true };
+            this.invalidate();
+          }
+          break;
+        }
+
         this.dragSelection(screen);
 
         // Live drop-target feedback: highlight the galaxy the note would land
-        // in if released now.
-        const world = this.viewport.toWorld(screen.x, screen.y);
-        const target = galaxyAt(world, this.galaxies)?.id ?? null;
+        // in if released now, or arm the wastebasket.
+        const armed = this.overGargantua(world);
+        if (armed !== this.trashArmed) {
+          this.trashArmed = armed;
+          this.invalidate();
+        }
+
+        const target = armed ? null : (galaxyAt(world, this.galaxies)?.id ?? null);
         if (target !== this.galaxyDropTarget) {
           this.galaxyDropTarget = target;
           this.invalidate();
@@ -600,6 +1007,29 @@ export class CanvasEngine {
   }
 
   onPointerUp(screen: Point): void {
+    /*
+     * A click on a star, as opposed to a drag of one.
+     *
+     * Pressing on a node always enters `dragging`, because we cannot know yet
+     * which gesture this is. If the pointer never really moved, it was a click,
+     * and a click on a star opens the card for that one star — the only box the
+     * canvas ever draws.
+     */
+    if (this.mode === 'dragging' && !this.galaxyDrag) {
+      const travelled = Math.hypot(
+        screen.x - this.pointerStart.x,
+        screen.y - this.pointerStart.y,
+      );
+      if (travelled < 4) {
+        const target = this.hitTest(screen);
+        if (target.type === 'node') {
+          const next = this.openCardId === target.id ? null : target.id;
+          this.openCardId = next;
+          this.callbacks.onNodeActivate?.(next);
+        }
+      }
+    }
+
     if (this.mode === 'connecting' && this.connectFrom) {
       const target = this.hitTest(screen);
       if (target.type === 'node' && target.id !== this.connectFrom) {
@@ -609,8 +1039,52 @@ export class CanvasEngine {
       this.pendingTo = null;
     }
 
+    if (this.mode === 'dragging' && this.gargantuaDrag) {
+      this.gargantuaDrag = null;
+      this.mode = 'idle';
+      this.interacting = false;
+      this.invalidate();
+      return;
+    }
+
+    // A galaxy was moved as a whole. Its members moved with it, so both the
+    // galaxy centre and every member position have to be persisted.
+    if (this.mode === 'dragging' && this.galaxyDrag) {
+      const moved = this.galaxies.find((galaxy) => galaxy.id === this.galaxyDrag!.id);
+      if (moved) {
+        this.callbacks.onGalaxyMove?.(moved.id, moved.x, moved.y);
+        const moves: Array<{ id: string; x: number; y: number }> = [];
+        for (const node of this.graph.nodes) {
+          if (node.galaxyId === moved.id) moves.push({ id: node.id, x: node.x, y: node.y });
+        }
+        if (moves.length > 0) this.callbacks.onNodeMove?.(moves);
+      }
+      this.galaxyDrag = null;
+      this.mode = 'idle';
+      this.interacting = false;
+      this.invalidate();
+      return;
+    }
+
     if (this.mode === 'dragging' && this.dragOrigins.size > 0) {
       const world = this.viewport.toWorld(screen.x, screen.y);
+
+      // Released over the wastebasket: the drag was a deletion, so none of the
+      // ordinary move/re-home bookkeeping applies.
+      if (this.overGargantua(world)) {
+        const destroyed = [...this.dragOrigins.keys()];
+        this.dragOrigins.clear();
+        this.trashArmed = false;
+        this.galaxyDropTarget = null;
+        this.selection.clear();
+        this.mode = 'idle';
+        this.interacting = false;
+        this.callbacks.onNotesDestroyed?.(destroyed);
+        this.callbacks.onSelectionChange?.([]);
+        this.invalidate();
+        return;
+      }
+
       const target = galaxyAt(world, this.galaxies);
 
       const moves: Array<{ id: string; x: number; y: number }> = [];
@@ -897,6 +1371,14 @@ export class CanvasEngine {
 
 /** How long a birth animation runs, in milliseconds. */
 const BIRTH_MS = 900;
+
+/**
+ * Minimum gap between clock-driven frames, in milliseconds.
+ *
+ * 33ms is 30fps. Everything ambient on this canvas moves slowly enough that
+ * the halving is invisible, and it halves idle CPU.
+ */
+const AMBIENT_FRAME_MS = 33;
 
 function now(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
