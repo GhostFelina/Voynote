@@ -1,7 +1,8 @@
 # Voynote — devam notu
 
 **Son güncelleme:** 2026-07-28
-**Dal:** `main` — `a7f9197`, `e57d7b6`, `f10172a`, `de1245a`
+**Sürüm:** v0.2.0 (tag atıldı, GitHub'a push edildi)
+**Dal:** `main` — origin ile senkron
 **Canlı:** https://voynote.vercel.app (Vercel projesi `voynote`)
 **Çalıştırma:** `npm run dev` → http://localhost:3000/tr/demo
 
@@ -127,7 +128,29 @@ document.visibilityState  // 'visible' olmalı
 
 ---
 
-## 6. SIRADAKİ İŞ (yapılmadı)
+## 6. v0.2.0 turu (BİTTİ)
+
+- **Eğimde kara deliğin üstü kesiliyordu.** Shader sönümü dikeyde 1.3x eziliyor
+  ve daha diskin içinde başlıyordu (`0.42*infl`). İzotropik yapıldı, sönüm
+  diskin dışına (`0.74*infl`) alındı.
+- **Kara delik çevresindeki karanlık halka.** `uHasScreen=0` iken shader
+  bölgeyi %62 opak "porthole" yapıyordu; kendi gökyüzümüz olduğu için bu sadece
+  yıldızları karartıyordu. Artık alfa yalnızca gölge + disk.
+- **Yıldız alanı bağımsız arka plan.** `drawStarfield` — %4 ve %11 paralaks iki
+  kat, ekran uzayında döşeli. Gargantua'nın kendi alanı varsayılan 0.
+- **Bağlantı rengi** (beyaz dahil) + **galaksiler arası ışın** şiddeti/kapatma.
+- **Nesne tabanlı özelleştirme menüsü:** Gargantua / Galaksiler / Yıldızlar /
+  Bağlantılar sekmeleri. Galaksi seçilip merkez cismi de seçilebiliyor.
+- **Galaksi de kara deliğe sürüklenip silinebiliyor.**
+- **Kenar kaydırma:** sürüklerken kenara dayanınca kamera kayıyor — bu olmadan
+  çöp kutusu ulaşılamaz bir hedefti.
+- **Sağ tık menüsü** (yıldız / galaksi / boşluk için ayrı eylemler).
+- **"Yutulanlar"** listesi: silinenler + geri getir + kalıcı sil.
+- **SQL 0005:** `galaxies.is_pinned`, `core`, `glow`.
+
+---
+
+## 7. SIRADAKİ İŞ (yapılmadı)
 
 1. **Kare süresi son ölçümü yapılamadı** — Chrome arka plandaki sekmede
    `requestAnimationFrame`'i askıya alıyor. Pencere önde iken tekrar ölç
@@ -142,7 +165,7 @@ document.visibilityState  // 'visible' olmalı
 
 ---
 
-## 7. Doğrulama
+## 8. Doğrulama
 
 ```bash
 npx tsc --noEmit -p packages/core/tsconfig.json     # temiz
