@@ -69,3 +69,5 @@ yarn-error.log*
 
 # Next.js generates this on every dev/build run
 apps/web/next-env.d.ts
+.vercel
+.env*

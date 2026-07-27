@@ -1,0 +1,28 @@
+# What not to upload when deploying from the CLI.
+#
+# Vercel installs and builds on its own machines, so shipping the local
+# `node_modules` and a stale `.next` is not just waste — at 470MB and 300MB
+# they blow straight past the 100MB upload limit and the deploy fails outright.
+#
+# Everything here is either reproducible from the lockfile or produced by the
+# build itself.
+
+node_modules
+.turbo
+.next
+out
+dist
+*.tsbuildinfo
+
+# Local-only.
+.env.local
+.env*.local
+.DS_Store
+
+# Not part of the running site.
+.git
+.githooks
+arsiv
+docs
+legal/**/*.pdf
+DEVAM.md
