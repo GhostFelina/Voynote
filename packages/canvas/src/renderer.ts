@@ -96,6 +96,22 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
  * neither of which can see the document's computed styles.
  */
 interface CanvasPalette {
+  /**
+   * How the image is constructed.
+   *
+   * `emissive` — objects emit light onto black. Glow sprites composited
+   * additively, bloom, scintillation, a night sky.
+   *
+   * `ink` — objects are marks on paper. Solid fills, thin strokes, soft
+   * shadows, no bloom at all.
+   *
+   * These are **not** the same drawing scaled differently. Scaling the
+   * emissive model down for white is what produced the first light theme:
+   * saturated smudges scattered over a page, because a glow whose whole
+   * premise is "add light to darkness" has nothing to do on white. A light
+   * theme has to be drawn, not dimmed.
+   */
+  model: 'emissive' | 'ink';
   /** Page behind everything. */
   surface: string;
   /** Note body fill, top and bottom of its gradient. */
@@ -123,6 +139,7 @@ interface CanvasPalette {
 
 const PALETTES: Record<RenderOptions['theme'], CanvasPalette> = {
   oled: {
+    model: 'emissive',
     surface: '#000000',
     bodyTop: 'rgba(24,24,32,0.97)',
     bodyBottom: 'rgba(13,13,19,0.99)',
@@ -138,6 +155,7 @@ const PALETTES: Record<RenderOptions['theme'], CanvasPalette> = {
     edgeScale: 1,
   },
   dark: {
+    model: 'emissive',
     surface: '#0A0A0E',
     bodyTop: 'rgba(30,30,40,0.97)',
     bodyBottom: 'rgba(19,19,27,0.99)',
@@ -153,26 +171,22 @@ const PALETTES: Record<RenderOptions['theme'], CanvasPalette> = {
     edgeScale: 1,
   },
   light: {
+    model: 'ink',
     surface: '#FBFBFD',
-    bodyTop: 'rgba(255,255,255,0.98)',
-    bodyBottom: 'rgba(246,246,250,0.99)',
-    border: 'rgba(20,20,27,0.14)',
+    bodyTop: '#FFFFFF',
+    bodyBottom: '#FAFAFC',
+    border: 'rgba(20,20,27,0.13)',
     borderHover: 'rgba(20,20,27,0.34)',
     ink: '#14141B',
-    guide: '#5B6472',
-    // On paper the "spark" is ink, not light — a white core on white is
-    // invisible, and this is the one substitution the whole light theme turns
-    // on.
+    guide: '#8A8AA0',
+    // On paper the "spark" is ink. A white core on white is invisible, and
+    // this single substitution is what the whole light theme turns on.
     spark: '#14141B',
-    labelInk: 'rgba(20,20,27,0.78)',
+    labelInk: 'rgba(20,20,27,0.55)',
     labelShadow: 'rgba(255,255,255,0.95)',
     additive: 'source-over',
-    // Haloes are kept faint: on white they read as smudges rather than as
-    // light, so they become a hint of tint around solid marks.
-    glowScale: 0.35,
-    // Edges carry more of the image on paper, where there is no glow to carry
-    // it instead.
-    edgeScale: 1.5,
+    glowScale: 0,
+    edgeScale: 1.6,
   },
 };
 
@@ -625,18 +639,24 @@ export class NeuralRenderer {
         // A slow breath, out of phase per galaxy. Regions do not sit at a
         // constant brightness, and a field of perfectly steady discs reads as
         // a diagram no matter how good the discs are.
-        const breath = opts.reduceMotion
-          ? 1
-          : 0.82 + 0.28 * Math.sin(opts.time * (0.16 + (seed % 90) / 640) + (seed % 628) / 100);
+        // A printed region does not pulse. Breathing and rotation belong to
+        // the emissive model, where they read as a living system; on paper
+        // they read as a bug.
+        const breath =
+          opts.reduceMotion || this.palette.model === 'ink'
+            ? 1
+            : 0.82 +
+              0.28 * Math.sin(opts.time * (0.16 + (seed % 90) / 640) + (seed % 628) / 100);
 
         // **Rotation.** Galaxies turn. This is the single change that makes the
         // field read as a living system rather than as wallpaper — and because
         // the sprite is cached, spinning it is a transform on a blit and costs
         // nothing. Direction and rate come from the id, so neighbouring
         // galaxies turn at different speeds and some turn the other way.
-        const spin = opts.reduceMotion
-          ? 0
-          : opts.time * (0.012 + (seed % 70) / 5200) * (seed % 2 === 0 ? 1 : -1);
+        const spin =
+          opts.reduceMotion || this.palette.model === 'ink'
+            ? 0
+            : opts.time * (0.012 + (seed % 70) / 5200) * (seed % 2 === 0 ? 1 : -1);
 
         ctx.globalAlpha = Math.min(1, (0.9 + far * 0.55) * breath * (isTarget ? 1.6 : 1));
 
@@ -755,6 +775,25 @@ export class NeuralRenderer {
     ctx.save();
     ctx.translate(galaxy.x, galaxy.y);
 
+    if (this.palette.model === 'ink') {
+      // A filled dark disc with a hairline. The accretion disc and photon ring
+      // are emission effects; on paper they would be a grey halo, which reads
+      // as a printing error rather than as a black hole.
+      ctx.fillStyle = 'rgba(18,18,26,0.92)';
+      ctx.beginPath();
+      ctx.arc(0, 0, horizon, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = withAlphaOf(galaxy.color, 0.55);
+      ctx.lineWidth = Math.max(0.6, horizon * 0.12);
+      ctx.beginPath();
+      ctx.arc(0, 0, horizon * 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.restore();
+      return;
+    }
+
     // --- accretion disc ------------------------------------------
     ctx.rotate(spin * 2.2);
     ctx.globalCompositeOperation = this.palette.additive;
@@ -817,7 +856,7 @@ export class NeuralRenderer {
     // Rotation is deliberately *not* in the key: it is applied as a transform
     // when the sprite is blitted, so a spinning galaxy reuses one cached
     // bitmap instead of re-rendering ~340 arm points every frame.
-    const key = `${galaxy.id}|${galaxy.color}|${galaxy.shape}`;
+    const key = `${galaxy.id}|${galaxy.color}|${galaxy.shape}|${this.palette.model}`;
     const cached = this.galaxyCache.get(key);
     if (cached) return cached;
 
@@ -828,6 +867,34 @@ export class NeuralRenderer {
 
     const half = SPRITE / 2;
     const { r, g, b } = parseColor(galaxy.color);
+
+    if (this.palette.model === 'ink') {
+      // On paper a galaxy is a **region**, not a glow: a very pale tint with a
+      // soft edge and no arms. Spiral arms drawn in ink read as scattered
+      // debris rather than as structure, and the tint alone does the job of
+      // saying "these notes belong together".
+      const tint = sctx.createRadialGradient(half, half, 0, half, half, half);
+      tint.addColorStop(0, `rgba(${r},${g},${b},0.11)`);
+      tint.addColorStop(0.6, `rgba(${r},${g},${b},0.06)`);
+      tint.addColorStop(0.92, `rgba(${r},${g},${b},0.02)`);
+      tint.addColorStop(1, `rgba(${r},${g},${b},0)`);
+
+      sctx.save();
+      sctx.translate(half, half);
+      sctx.scale(1, 0.82);
+      sctx.fillStyle = tint;
+      sctx.beginPath();
+      sctx.arc(0, 0, half, 0, Math.PI * 2);
+      sctx.fill();
+      sctx.restore();
+
+      if (this.galaxyCache.size > 48) {
+        const oldest = this.galaxyCache.keys().next().value;
+        if (oldest) this.galaxyCache.delete(oldest);
+      }
+      this.galaxyCache.set(key, surface);
+      return surface;
+    }
 
     // --- haze ------------------------------------------------------
     // An ellipse, not a circle: a perfectly round galaxy reads as a bubble.
@@ -1405,7 +1472,10 @@ export class NeuralRenderer {
       const from = Math.max(0, t - span);
       const to = Math.min(1, t + span);
 
-      ctx.strokeStyle = rgba(edge.color, 0.85 * fade * this.palette.edgeScale);
+      ctx.strokeStyle = rgba(
+        edge.color,
+        Math.min(1, 0.85 * fade * this.palette.edgeScale),
+      );
       // Width in screen pixels, so a filament stays visible however far out
       // the camera is. In world units it would vanish at galaxy zoom.
       ctx.lineWidth = 2 * scale;
@@ -1419,18 +1489,26 @@ export class NeuralRenderer {
       // gradient, for the same reason.
       const hx = ax + (bx - ax) * t;
       const hy = ay + (by - ay) * t;
-      const headSprite = this.glow.get(edge.color, 14, 1.5);
-      const headDrawn = headSprite.radius * scale * 0.9;
+      if (this.palette.model === 'ink') {
+        // A small solid dot. A blitted glow sprite over white is a grey blur.
+        ctx.fillStyle = rgba(edge.color, Math.min(1, fade));
+        ctx.beginPath();
+        ctx.arc(hx, hy, 3.2 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const headSprite = this.glow.get(edge.color, 14, 1.5);
+        const headDrawn = headSprite.radius * scale * 0.9;
 
-      ctx.globalAlpha = fade;
-      ctx.drawImage(
-        headSprite.canvas as CanvasImageSource,
-        hx - headDrawn,
-        hy - headDrawn,
-        headDrawn * 2,
-        headDrawn * 2,
-      );
-      ctx.globalAlpha = 1;
+        ctx.globalAlpha = fade;
+        ctx.drawImage(
+          headSprite.canvas as CanvasImageSource,
+          hx - headDrawn,
+          hy - headDrawn,
+          headDrawn * 2,
+          headDrawn * 2,
+        );
+        ctx.globalAlpha = 1;
+      }
 
       // Discharges removed. A jagged bolt is a loud effect and it kept
       // pulling the eye to one random synapse instead of letting the field
@@ -1606,34 +1684,71 @@ export class NeuralRenderer {
       const intensity =
         (dimmed ? 0.25 : 1) * (selected ? 1.7 : hovered ? 1.3 : 1) * node.intensity;
 
-      // A spiked star sprite at galaxy zoom, a soft halo when close in. What
-      // the eye reads as a *star* is a needle-thin cross of light through a
-      // tiny bright core; a radial gradient alone is only ever a dot.
-      const sprite = clustered
-        ? this.stars.get(node.glow, radius * zoom * 2.6, intensity)
-        : this.glow.get(node.glow, radius * zoom, intensity);
-      const drawn = sprite.radius / zoom;
+      if (this.palette.model === 'ink') {
+        // --- ink ------------------------------------------------
+        // A solid mark, not a glow. Size carries degree, a soft shadow
+        // carries depth, and a thin ring separates it from the page. No
+        // bloom: there is nothing for light to be added to.
+        const dot = (clustered ? 2.6 + Math.min(node.degree, 14) * 0.55 : 5) / zoom;
 
-      ctx.globalAlpha = Math.max(0, Math.min(1, twinkle * this.palette.glowScale));
-      ctx.drawImage(
-        sprite.canvas as CanvasImageSource,
-        cx - drawn,
-        cy - drawn,
-        drawn * 2,
-        drawn * 2,
-      );
-      ctx.globalAlpha = 1;
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = dimmed ? 0.22 : 1;
 
-      // At galaxy zoom, a hard white core on top of the halo.
-      //
-      // The halo alone is a smudge; what makes a point of light read as a
-      // *star* is a tiny, absolutely crisp centre inside a soft bloom. The
-      // core is sized in screen pixels rather than world units so it stays
-      // exactly one clean point however far out the camera is — in world
-      // units it would either vanish or turn into a disc.
-      // No hand-drawn core here any more: the star sprite carries its own
-      // white centre and coloured ring, and a second one on top only fattened
-      // the point back into a blob.
+        // The stellar palette is white and pale — invisible on paper. Ink mode
+        // draws the note's *accent* instead, which is the colour chosen to
+        // work against a light background.
+        const paint = node.color;
+
+        ctx.shadowColor = 'rgba(20,20,40,0.18)';
+        ctx.shadowBlur = 10 / zoom;
+        ctx.shadowOffsetY = 1.5 / zoom;
+
+        ctx.fillStyle = paint;
+        ctx.beginPath();
+        ctx.arc(cx, cy, dot * (0.7 + node.intensity * 0.3), 0, Math.PI * 2);
+        ctx.fill();
+
+        // A white inner disc on the hubs turns them into rings, which is how a
+        // technical drawing distinguishes a hub from a leaf without colour.
+        ctx.shadowColor = 'transparent';
+        if (node.intensity > 1.5) {
+          ctx.fillStyle = this.palette.surface;
+          ctx.beginPath();
+          ctx.arc(cx, cy, dot * 0.42, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (selected || hovered) {
+          ctx.strokeStyle = paint;
+          ctx.lineWidth = 1.5 / zoom;
+          ctx.globalAlpha = selected ? 0.9 : 0.45;
+          ctx.beginPath();
+          ctx.arc(cx, cy, dot * 1.9, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      } else {
+        // --- emissive -------------------------------------------
+        // A spiked star sprite at galaxy zoom, a soft halo when close in. What
+        // the eye reads as a *star* is a needle-thin cross of light through a
+        // tiny bright core; a radial gradient alone is only ever a dot.
+        const sprite = clustered
+          ? this.stars.get(node.glow, radius * zoom * 2.6, intensity)
+          : this.glow.get(node.glow, radius * zoom, intensity);
+        const drawn = sprite.radius / zoom;
+
+        ctx.globalAlpha = Math.max(0, Math.min(1, twinkle * this.palette.glowScale));
+        ctx.drawImage(
+          sprite.canvas as CanvasImageSource,
+          cx - drawn,
+          cy - drawn,
+          drawn * 2,
+          drawn * 2,
+        );
+        ctx.globalAlpha = 1;
+      }
 
       this.stats.drawCalls++;
     }
@@ -1902,6 +2017,11 @@ function truncate(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
     else high = mid - 1;
   }
   return `${text.slice(0, low)}…`;
+}
+
+/** `rgba()` from a hex colour. A local alias so the intent reads at the call site. */
+function withAlphaOf(hex: string, alpha: number): string {
+  return rgba(hex, alpha);
 }
 
 function now(): number {
