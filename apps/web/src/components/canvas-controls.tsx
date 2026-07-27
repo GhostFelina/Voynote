@@ -174,11 +174,17 @@ export function CanvasControls({
                 step={0.1}
                 onChange={(discSpeed) => onGargantuaChange({ discSpeed })}
               />
+              {/*
+                Up to 80°, not 40°. The film's Gargantua is seen almost exactly
+                edge-on, which is where the default sits — but the control is
+                there to *leave* that, and stopping at 40 never reached a view
+                from properly above, where the disc opens into a full ring.
+              */}
               <Slider
                 label={strings.inclination}
                 value={gargantua.inclination}
                 min={0.5}
-                max={40}
+                max={80}
                 step={0.5}
                 unit="°"
                 onChange={(inclination) => onGargantuaChange({ inclination })}

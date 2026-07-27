@@ -608,7 +608,19 @@ export class CanvasEngine {
   private onGargantua(world: Point): boolean {
     const g = this.gargantua;
     if (!g) return false;
-    return Math.hypot(world.x - g.x, world.y - g.y) < g.radius * 1.5;
+    /*
+     * Match what is actually on screen.
+     *
+     * `g.radius` is the *shadow*, but the object you see is the disc, which
+     * reaches several times further. Testing against 1.5x the shadow meant the
+     * grab zone was a small circle in the middle of a large bright thing:
+     * clicking anywhere on the disc — which is to say, clicking on the black
+     * hole — panned the board instead of picking it up.
+     *
+     * 4x sits comfortably inside the visible disc without reaching so far that
+     * an ordinary pan near the hole gets captured.
+     */
+    return Math.hypot(world.x - g.x, world.y - g.y) < g.radius * 4;
   }
 
   getGargantua(): { x: number; y: number; radius: number } | null {
@@ -1328,6 +1340,21 @@ export class CanvasEngine {
   private updateEdgePan(screen: Point): void {
     const BAND = 64;
     const MAX = 900; // world units per second at the very edge
+
+    /*
+     * Never while placing Gargantua.
+     *
+     * Edge scrolling exists so a note can be dragged somewhere off screen — the
+     * wastebasket, most of all. Moving the *hole* is the opposite job: you are
+     * putting it where you can see it, and the pointer has to reach the top of
+     * the canvas to put it near the top. Scrolling there instead pins the hole
+     * under the cursor and slides the entire board past it, which reads exactly
+     * as "it will not go up".
+     */
+    if (this.gargantuaDrag) {
+      this.edgePan = null;
+      return;
+    }
 
     const { width, height } = this.viewport;
     if (width === 0 || height === 0) {

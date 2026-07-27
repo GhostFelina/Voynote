@@ -88,7 +88,18 @@ export function GargantuaLayerView({
       const viewport = instance.viewport;
       const centre = viewport.toScreen(hole.x, hole.y);
       const radius = hole.radius * viewport.zoom;
-      const reach = radius * GARGANTUA_INFLUENCE;
+      /*
+       * 1.15x the influence radius, not 1.0.
+       *
+       * The shader paints out to `influence * 1.12` before its hard early-out,
+       * so a canvas sized to exactly `influence` clips the outermost ring of
+       * the disc against the element edge — a straight cut across a round
+       * object. At a shallow tilt the disc is squashed flat enough never to
+       * reach it, which is why this only showed up as "the inclination control
+       * is broken": raising the tilt extends the disc vertically until it runs
+       * into the cut.
+       */
+      const reach = radius * GARGANTUA_INFLUENCE * 1.15;
 
       // Intersect the influence box with the viewport. Everything outside is
       // transparent anyway, so shading it would be pure waste.

@@ -773,7 +773,11 @@ export const DEFAULT_GARGANTUA: GargantuaSettings = {
 
 /** Everything the layer needs to place and grade the hole for one frame. */
 export interface GargantuaFrame {
-  /** Centre in CSS pixels, relative to the layer's own canvas. */
+  /**
+   * Centre in CSS pixels, relative to the layer's own canvas, measured from
+   * the **top-left** like every other DOM coordinate. The flip into GL's
+   * y-up space happens in `render`, once, rather than at each call site.
+   */
   centerX: number;
   centerY: number;
   /** Shadow radius in CSS pixels. */
@@ -931,7 +935,28 @@ export class GargantuaLayer {
     gl.bindVertexArray(this.vao);
 
     gl.uniform2f(this.location('uResolution')!, width, height);
-    gl.uniform2f(this.location('uCenter')!, frame.centerX * scale, frame.centerY * scale);
+    /*
+     * Flip Y.
+     *
+     * The vertex shader builds `vUv` from `gl_VertexID` in clip space, so
+     * `vUv.y` is 0 at the *bottom* of the drawing buffer and the `pixel`
+     * coordinate the fragment shader works in is y-up. Every coordinate on this
+     * side of the boundary is y-down, because that is what the DOM and the
+     * viewport use.
+     *
+     * BlackHolock never had to reconcile the two: its hole sits at the centre
+     * of the screen, where flipping about the midpoint is the identity. Here
+     * the hole is placed anywhere the user drops it, and the unflipped centre
+     * mirrored it about the middle of its own box — so dragging it upward moved
+     * the drawn hole *down*, and the disc's lensed arc, which belongs above the
+     * shadow, was rendered below it. One bug, and it read as two: "the hole
+     * will not move up" and "the inclination control is wrong".
+     */
+    gl.uniform2f(
+      this.location('uCenter')!,
+      frame.centerX * scale,
+      height - frame.centerY * scale,
+    );
     this.set1f('uRadius', frame.radius * scale);
     this.set1f('uTime', frame.time);
     // `uGrowth` gates the meteor shower, which belongs to BlackHolock's break
