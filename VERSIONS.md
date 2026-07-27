@@ -20,6 +20,7 @@ one commit — see `scripts/release.mjs`.
 | Version | Date | Summary |
 | --- | --- | --- |
 <!-- releases -->
+| `0.2.3` | 2026-07-27 | Bloom, ported from BlackHolock; the hole matches its saved grade. |
 | `0.2.2` | 2026-07-27 | The lensed sky is back: stars bend into arcs around Gargantua. |
 | `0.2.1` | 2026-07-27 | Gargantua was drawn upside down; the hole now moves and tilts correctly. |
 | `0.2.0` | 2026-07-27 | The freeze is gone: notes are stars, Gargantua is the wastebasket, and the board has a sky. |

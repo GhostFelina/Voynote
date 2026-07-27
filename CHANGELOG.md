@@ -7,6 +7,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 <!-- next -->
 
+## 0.2.3 — 2026-07-27
+
+Bloom, ported from BlackHolock; the hole matches its saved grade.
+
+
 ## 0.2.2 — 2026-07-27
 
 The lensed sky is back: stars bend into arcs around Gargantua.
