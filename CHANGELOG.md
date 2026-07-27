@@ -7,6 +7,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 <!-- next -->
 
+## 0.2.0 — 2026-07-27
+
+The freeze is gone: notes are stars, Gargantua is the wastebasket, and the board has a sky.
+
+
 ## 0.1.0 — 2026-07-27
 
 The first cut. Everything below is new, so this entry is a description of the
