@@ -7,6 +7,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 <!-- next -->
 
+## 0.2.2 — 2026-07-27
+
+The lensed sky is back: stars bend into arcs around Gargantua.
+
+
 ## 0.2.1 — 2026-07-27
 
 Gargantua was drawn upside down; the hole now moves and tilts correctly.
