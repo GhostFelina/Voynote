@@ -129,7 +129,16 @@ const zh: Messages = {
 
     featureExportTitle: '永不被锁死',
     featureExportBody:
-      '任何画板都可以导出为 Markdown、PDF，或开放的 `.voynote` 包——文档详尽到别人也能写出自己的导入工具。离开，永远是一个选项。',
+      '任何画板都可以导出为 Markdown、PDF，或开放的 `.voynote` 包——文档详尽到别人也能写出自己的导入工具。离开，永远是一个选项。',    chapterAgeTitle: '笔记会冷却',
+    chapterAgeBody: '一条笔记越久无人触碰，它的恒星就沿恒星序列滑得越远——白色、琥珀、橙色，最后成为膨胀的红巨星。没有徽章，没有排序，没有催促。你停止思考的地方，画布自然显得冰冷。',
+    chapterTrashTitle: '删除是一个地方',
+    chapterTrashBody: '在星系之外很远处有一个黑洞。把笔记拖进去，它就被吞噬。其实什么都没有真正消失——它在「已吞噬」里等着你清空——正因为可以撤销，这个动作才如此痛快。',
+
+    ageFresh: '今天写下',
+    ageCold: '一年未动',
+    zoomFar: '区域',
+    zoomMid: '连接',
+    zoomNear: '文字',
 
     ctaTitle: '给你的想法一个可以生长的地方。',
     ctaSubtitle: '测试期间完全免费。一分钟就能把笔记搬过来。',

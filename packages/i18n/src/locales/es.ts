@@ -128,7 +128,16 @@ const es: Messages = {
 
     featureExportTitle: 'Nunca atrapado',
     featureExportBody:
-      'Exporta cualquier tablero a Markdown, PDF o a un paquete abierto `.voynote`, documentado lo bastante bien como para que otro escriba su propio importador. Irse siempre es posible.',
+      'Exporta cualquier tablero a Markdown, PDF o a un paquete abierto `.voynote`, documentado lo bastante bien como para que otro escriba su propio importador. Irse siempre es posible.',    chapterAgeTitle: 'Tus notas se enfrían',
+    chapterAgeBody: 'Cuanto más tiempo pasa una nota sin tocarse, más baja su estrella por la secuencia estelar: blanca, ámbar, naranja y al final una gigante roja hinchada. Sin insignias, sin ordenaciones, sin recordatorios. El tablero simplemente se ve frío donde dejaste de pensar.',
+    chapterTrashTitle: 'Borrar es un lugar',
+    chapterTrashBody: 'Mucho más allá de las galaxias hay un agujero negro. Arrastra una nota hasta él y será engullida. Nada desaparece de verdad — espera en Engullidas hasta que lo vacíes — y el gesto solo resulta tan satisfactorio porque puede deshacerse.',
+
+    ageFresh: 'Escrita hoy',
+    ageCold: 'Un año sin tocar',
+    zoomFar: 'Regiones',
+    zoomMid: 'Conexiones',
+    zoomNear: 'Palabras',
 
     ctaTitle: 'Dale a tus ideas un sitio donde vivir.',
     ctaSubtitle: 'Gratis durante la beta. Trae tus notas en un minuto.',

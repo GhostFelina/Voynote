@@ -128,7 +128,16 @@ const de: Messages = {
 
     featureExportTitle: 'Nie eingesperrt',
     featureExportBody:
-      'Exportiere jedes Board nach Markdown, PDF oder als offenes `.voynote`-Bundle — gut genug dokumentiert, dass jemand anders einen Importer dafür schreiben könnte. Gehen ist immer möglich.',
+      'Exportiere jedes Board nach Markdown, PDF oder als offenes `.voynote`-Bundle — gut genug dokumentiert, dass jemand anders einen Importer dafür schreiben könnte. Gehen ist immer möglich.',    chapterAgeTitle: 'Ihre Notizen kühlen aus',
+    chapterAgeBody: 'Je länger eine Notiz unberührt bleibt, desto weiter rutscht ihr Stern die Sternfolge hinab — weiß, bernstein, orange und schließlich ein aufgeblähter Roter Riese. Kein Abzeichen, keine Sortierung, kein Mahnen. Das Board wirkt einfach kalt, wo Sie aufgehört haben zu denken.',
+    chapterTrashTitle: 'Löschen ist ein Ort',
+    chapterTrashBody: 'Weit jenseits der Galaxien liegt ein Schwarzes Loch. Ziehen Sie eine Notiz hinein, und sie wird verschluckt. Wirklich weg ist nichts — sie wartet unter „Verschluckt“, bis Sie leeren — und die Geste macht nur deshalb so viel Freude, weil sie umkehrbar ist.',
+
+    ageFresh: 'Heute geschrieben',
+    ageCold: 'Ein Jahr unberührt',
+    zoomFar: 'Regionen',
+    zoomMid: 'Verbindungen',
+    zoomNear: 'Wörter',
 
     ctaTitle: 'Gib deinen Ideen einen Ort zum Leben.',
     ctaSubtitle: 'Während der Beta kostenlos. Bring deine Notizen in einer Minute rüber.',

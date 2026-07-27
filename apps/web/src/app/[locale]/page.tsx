@@ -1,6 +1,8 @@
 import Link from 'next/link';
 
 import { HeroBoard } from '~/components/hero-board';
+import { AgeingFigure, GargantuaFigure, ZoomFigure } from '~/components/landing-figures';
+import { Reveal } from '~/components/reveal';
 import { getTranslator, siteUrl } from '~/lib/i18n';
 
 /**
@@ -23,56 +25,21 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
     t('landing', 'trustLanguages'),
   ];
 
-  const features = [
-    {
-      title: t('landing', 'featureCanvasTitle'),
-      body: t('landing', 'featureCanvasBody'),
-      accent: 'var(--color-neuron-violet)',
-      icon: <IconCanvas />,
-      wide: true,
-    },
-    {
-      title: t('landing', 'featureGraphTitle'),
-      body: t('landing', 'featureGraphBody'),
-      accent: 'var(--color-neuron-cyan)',
-      icon: <IconGraph />,
-    },
-    {
-      title: t('landing', 'featureLinkTitle'),
-      body: t('landing', 'featureLinkBody'),
-      accent: 'var(--color-neuron-indigo)',
-      icon: <IconLink />,
-    },
-    {
-      title: t('landing', 'featureSearchTitle'),
-      body: t('landing', 'featureSearchBody'),
-      accent: 'var(--color-neuron-teal)',
-      icon: <IconSearch />,
-    },
-    {
-      title: t('landing', 'featureRemindTitle'),
-      body: t('landing', 'featureRemindBody'),
-      accent: 'var(--color-neuron-amber)',
-      icon: <IconBell />,
-    },
-    {
-      title: t('landing', 'featureSecureTitle'),
-      body: t('landing', 'featureSecureBody'),
-      accent: 'var(--color-neuron-magenta)',
-      icon: <IconLock />,
-    },
-    {
-      title: t('landing', 'featureCrossTitle'),
-      body: t('landing', 'featureCrossBody'),
-      accent: 'var(--color-neuron-rose)',
-      icon: <IconDevices />,
-    },
-    {
-      title: t('landing', 'featureExportTitle'),
-      body: t('landing', 'featureExportBody'),
-      accent: 'var(--color-neuron-lime)',
-      icon: <IconExport />,
-    },
+  /**
+   * The capabilities that are not one of the three chapters.
+   *
+   * Deliberately without icons. An icon beside a two-word label adds no
+   * information and costs a column of alignment; the reason every template has
+   * them is that they fill space, which is not a reason.
+   */
+  const rest = [
+    { title: t('landing', 'featureGraphTitle'), body: t('landing', 'featureGraphBody') },
+    { title: t('landing', 'featureSecureTitle'), body: t('landing', 'featureSecureBody') },
+    { title: t('landing', 'featureLinkTitle'), body: t('landing', 'featureLinkBody') },
+    { title: t('landing', 'featureSearchTitle'), body: t('landing', 'featureSearchBody') },
+    { title: t('landing', 'featureRemindTitle'), body: t('landing', 'featureRemindBody') },
+    { title: t('landing', 'featureCrossTitle'), body: t('landing', 'featureCrossBody') },
+    { title: t('landing', 'featureExportTitle'), body: t('landing', 'featureExportBody') },
   ];
 
   /**
@@ -239,159 +206,161 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
       </section>
 
       {/* ---------------------------------------------------------- */}
-      {/* Features                                                    */}
+      {/* Chapters                                                    */}
       {/* ---------------------------------------------------------- */}
-      <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-32">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-balance text-[clamp(1.85rem,3.6vw,2.6rem)] font-medium tracking-[-0.028em] text-ink">
+      {/*
+        Three long sections, not a grid of eight cards.
+
+        The icon grid is the shape every generated landing page converges on,
+        and it fails for a specific reason: eight equal boxes say that eight
+        things are equally important, which is never true, and an icon of a
+        clock next to the words "notes age" asks the reader to take the claim
+        on trust. A chapter can make one claim at a time and then *show* it —
+        the ageing strip below is the real `stellarForAge` sequence, not an
+        illustration of it.
+      */}
+      <section id="features" className="scroll-mt-20">
+        <Chapter
+          index="01"
+          title={t('landing', 'featureCanvasTitle')}
+          body={t('landing', 'featureCanvasBody')}
+          figure={
+            <ZoomFigure
+              steps={[
+                t('landing', 'zoomFar'),
+                t('landing', 'zoomMid'),
+                t('landing', 'zoomNear'),
+              ]}
+            />
+          }
+        />
+
+        <Chapter
+          index="02"
+          reversed
+          title={t('landing', 'chapterAgeTitle')}
+          body={t('landing', 'chapterAgeBody')}
+          figure={
+            <AgeingFigure labels={[t('landing', 'ageFresh'), t('landing', 'ageCold')]} />
+          }
+        />
+
+        <Chapter
+          index="03"
+          title={t('landing', 'chapterTrashTitle')}
+          body={t('landing', 'chapterTrashBody')}
+          figure={<GargantuaFigure caption={t('canvas', 'gargantua')} />}
+        />
+      </section>
+
+      {/* ---------------------------------------------------------- */}
+      {/* Everything else, typeset rather than tiled                   */}
+      {/* ---------------------------------------------------------- */}
+      {/*
+        The remaining capabilities are real but secondary, and a reader who has
+        got this far wants to scan them, not be sold them again. A two-column
+        definition list separated by hairlines is how a spec sheet reads: dense,
+        honest, and finishable.
+      */}
+      <section className="mx-auto max-w-5xl px-5 py-28">
+        <Reveal>
+          <h2 className="max-w-[18ch] text-balance text-[clamp(1.6rem,3vw,2.2rem)] font-medium tracking-[-0.028em] text-ink">
             {t('landing', 'featuresTitle')}
           </h2>
-          <p className="mx-auto mt-5 max-w-[52ch] text-pretty leading-[1.7] text-ink-soft">
-            {t('landing', 'featuresSubtitle')}
-          </p>
-        </div>
+        </Reveal>
 
-        <div className="mt-16 grid gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-2 lg:grid-cols-3">
-          {/*
-            One continuous grid separated by hairlines, rather than a scatter
-            of rounded cards with hover lift. Cards-on-a-page is the default
-            look of every generated landing page; a ruled grid reads as
-            typeset.
-          */}
-          {features.map((feature) => (
-            <article
-              key={feature.title}
-              className={`group bg-base p-7 transition-colors duration-300 hover:bg-raised ${
-                feature.wide ? 'lg:col-span-2' : ''
-              }`}
-            >
-              <div
-                className="transition-transform duration-500 group-hover:-translate-y-px"
-                style={{ color: feature.accent }}
-              >
-                {feature.icon}
+        <dl className="mt-14 grid gap-x-16 sm:grid-cols-2">
+          {rest.map((feature, index) => (
+            <Reveal key={feature.title} delay={index * 40}>
+              <div className="border-t border-line py-6">
+                <dt className="text-[15px] font-medium tracking-[-0.01em] text-ink">
+                  {feature.title}
+                </dt>
+                <dd className="mt-2 text-[13.5px] leading-[1.7] text-ink-soft">{feature.body}</dd>
               </div>
-              <h3 className="mt-5 text-[15.5px] font-medium tracking-[-0.01em] text-ink">
-                {feature.title}
-              </h3>
-              <p className="mt-2.5 text-[13.5px] leading-[1.65] text-ink-soft">{feature.body}</p>
-            </article>
+            </Reveal>
           ))}
-        </div>
+        </dl>
       </section>
 
       {/* ---------------------------------------------------------- */}
       {/* Call to action                                              */}
       {/* ---------------------------------------------------------- */}
-      <section className="mx-auto max-w-3xl px-5 pb-24 pt-8 text-center">
-        <div className="hairline mb-24" />
-        <h2 className="text-balance text-[clamp(1.75rem,3.6vw,2.5rem)] font-medium tracking-[-0.028em] text-ink">
-          {t('landing', 'ctaTitle')}
-        </h2>
-        <p className="mx-auto mt-5 max-w-[44ch] text-pretty leading-[1.7] text-ink-soft">
-          {t('landing', 'ctaSubtitle')}
-        </p>
-        <Link href={`/${locale}/sign-up`} className="btn-primary mt-10">
-          {t('landing', 'ctaButton')}
-        </Link>
+      {/*
+        A closing screen rather than a closing paragraph. The last thing on a
+        product page is the only place a big sentence costs nothing — there is
+        nothing below it to compete with — and a reader who has scrolled this
+        far has earned a clear end rather than a footer creeping into view.
+      */}
+      <section className="relative isolate overflow-hidden px-5 pb-40 pt-24 text-center">
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[60vh] bg-[radial-gradient(ellipse_60%_70%_at_50%_100%,rgba(124,92,255,0.13),transparent_72%)]"
+          aria-hidden="true"
+        />
+
+        <Reveal className="mx-auto max-w-3xl">
+          <h2 className="text-balance text-[clamp(2.1rem,5.2vw,3.6rem)] font-medium leading-[1.06] tracking-[-0.032em] text-ink">
+            {t('landing', 'ctaTitle')}
+          </h2>
+          <p className="mx-auto mt-7 max-w-[44ch] text-pretty text-[15.5px] leading-[1.75] text-ink-soft">
+            {t('landing', 'ctaSubtitle')}
+          </p>
+          <div className="mt-12 flex flex-wrap items-center justify-center gap-3">
+            <Link href={`/${locale}/sign-up`} className="btn-primary">
+              {t('landing', 'ctaButton')}
+            </Link>
+            <Link href={`/${locale}/demo`} className="btn-ghost">
+              {t('landing', 'heroCtaSecondary')}
+            </Link>
+          </div>
+        </Reveal>
       </section>
     </>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Icons — inline so the page ships zero icon-library JavaScript.      */
+/* Chapter                                                             */
 /* ------------------------------------------------------------------ */
 
-const stroke = {
-  stroke: 'currentColor',
-  strokeWidth: 1.4,
-  fill: 'none',
-  strokeLinecap: 'round' as const,
-  strokeLinejoin: 'round' as const,
-};
-
-function Svg({ children }: { children: React.ReactNode }) {
+/**
+ * One claim, and the thing that demonstrates it.
+ *
+ * Two columns on desktop, alternating side so the eye is handed across the page
+ * rather than running down a gutter. The number is not decoration: three
+ * chapters read as a sequence when they are counted and as a list when they are
+ * not, and a sequence is what invites you to reach the end.
+ */
+function Chapter({
+  index,
+  title,
+  body,
+  figure,
+  reversed,
+}: {
+  index: string;
+  title: string;
+  body: string;
+  figure: React.ReactNode;
+  reversed?: boolean;
+}) {
   return (
-    <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" aria-hidden="true">
-      {children}
-    </svg>
-  );
-}
+    <div className="mx-auto max-w-6xl px-5 py-16 sm:py-24">
+      <div className="grid items-center gap-12 lg:grid-cols-2 lg:gap-20">
+        <Reveal className={reversed ? 'lg:order-2' : undefined}>
+          <span className="font-mono text-[11px] tracking-[0.2em] text-ink-dim">{index}</span>
+          <h2 className="mt-5 max-w-[16ch] text-balance text-[clamp(1.9rem,4vw,3rem)] font-medium leading-[1.08] tracking-[-0.03em] text-ink">
+            {title}
+          </h2>
+          <p className="mt-6 max-w-[46ch] text-pretty text-[15.5px] leading-[1.75] text-ink-soft">
+            {body}
+          </p>
+        </Reveal>
 
-function IconCanvas() {
-  return (
-    <Svg>
-      <rect x="3" y="5" width="18" height="14" rx="2.5" {...stroke} />
-      <path d="M3 10h18M9 5v14" {...stroke} opacity="0.5" />
-    </Svg>
-  );
-}
-
-function IconGraph() {
-  return (
-    <Svg>
-      <circle cx="6" cy="7" r="2.4" {...stroke} />
-      <circle cx="18" cy="10" r="2.4" {...stroke} />
-      <circle cx="11" cy="18" r="2.4" {...stroke} />
-      <path d="M8.2 8.1 15.7 9.4M16.6 12.2 12.6 15.9M9.4 15.9 7 9.4" {...stroke} opacity="0.6" />
-    </Svg>
-  );
-}
-
-function IconLink() {
-  return (
-    <Svg>
-      <path d="M9.5 14.5 14.5 9.5" {...stroke} />
-      <path d="M13 7l1.6-1.6a3.4 3.4 0 1 1 4.8 4.8L17.8 11.8" {...stroke} />
-      <path d="M11 17l-1.6 1.6a3.4 3.4 0 1 1-4.8-4.8L6.2 12.2" {...stroke} />
-    </Svg>
-  );
-}
-
-function IconSearch() {
-  return (
-    <Svg>
-      <circle cx="10.5" cy="10.5" r="5.5" {...stroke} />
-      <path d="M14.6 14.6 19 19" {...stroke} />
-    </Svg>
-  );
-}
-
-function IconBell() {
-  return (
-    <Svg>
-      <path d="M6.5 10a5.5 5.5 0 0 1 11 0c0 3.2.8 4.7 1.5 5.5H5c.7-.8 1.5-2.3 1.5-5.5Z" {...stroke} />
-      <path d="M10 18.5a2 2 0 0 0 4 0" {...stroke} />
-    </Svg>
-  );
-}
-
-function IconLock() {
-  return (
-    <Svg>
-      <rect x="5" y="10.5" width="14" height="9" rx="2.4" {...stroke} />
-      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" {...stroke} />
-      <circle cx="12" cy="15" r="1.2" fill="currentColor" />
-    </Svg>
-  );
-}
-
-function IconDevices() {
-  return (
-    <Svg>
-      <rect x="2.5" y="5.5" width="13" height="9" rx="1.8" {...stroke} />
-      <rect x="15" y="9.5" width="6.5" height="10" rx="1.6" {...stroke} />
-      <path d="M6 18h5" {...stroke} opacity="0.6" />
-    </Svg>
-  );
-}
-
-function IconExport() {
-  return (
-    <Svg>
-      <path d="M12 15V4M12 4 8.5 7.5M12 4l3.5 3.5" {...stroke} />
-      <path d="M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14" {...stroke} />
-    </Svg>
+        <Reveal delay={120} className={reversed ? 'lg:order-1' : undefined}>
+          <div className="rounded-2xl border border-line bg-base/60 p-6 sm:p-8">{figure}</div>
+        </Reveal>
+      </div>
+    </div>
   );
 }

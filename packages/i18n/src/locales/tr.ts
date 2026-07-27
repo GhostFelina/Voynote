@@ -132,7 +132,16 @@ const tr: Messages = {
 
     featureExportTitle: 'Asla kilit altında değilsiniz',
     featureExportBody:
-      'Herhangi bir panoyu Markdown, PDF veya açık `.voynote` paketi olarak dışa aktarın — belgelemesi başka birinin içe aktarıcı yazabileceği kadar açık. Ayrılmak her zaman mümkün.',
+      'Herhangi bir panoyu Markdown, PDF veya açık `.voynote` paketi olarak dışa aktarın — belgelemesi başka birinin içe aktarıcı yazabileceği kadar açık. Ayrılmak her zaman mümkün.',    chapterAgeTitle: 'Notlarınız soğur',
+    chapterAgeBody: 'Bir nota ne kadar uzun süre dokunmazsanız yıldızı yıldız dizisinde o kadar aşağı kayar: beyaz, kehribar, turuncu ve sonunda şişmiş bir kızıl dev. Rozet yok, sıralama yok, dürtme yok. Pano, düşünmeyi bıraktığınız yerlerde sadece soğuk görünür.',
+    chapterTrashTitle: 'Silmek bir yerdir',
+    chapterTrashBody: 'Galaksilerin çok ötesinde bir kara delik var. Bir notu içine sürükleyin, yutulsun. Aslında hiçbir şey yok olmaz — siz boşaltana kadar Yutulanlar\'da bekler — ve bu jest ancak geri alınabilir olduğu için bu kadar keyifli.',
+
+    ageFresh: 'Bugün yazıldı',
+    ageCold: 'Bir yıldır dokunulmadı',
+    zoomFar: 'Bölgeler',
+    zoomMid: 'Bağlantılar',
+    zoomNear: 'Kelimeler',
 
     ctaTitle: 'Fikirlerinize yaşayacak bir yer verin.',
     ctaSubtitle: 'Beta boyunca ücretsiz. Notlarınızı bir dakikada taşıyın.',

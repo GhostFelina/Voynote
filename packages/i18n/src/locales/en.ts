@@ -132,7 +132,16 @@ const en = {
 
     featureExportTitle: 'Never locked in',
     featureExportBody:
-      'Export any board to Markdown, PDF, or an open `.voynote` bundle documented well enough that someone else could write an importer. Leaving is always possible.',
+      'Export any board to Markdown, PDF, or an open `.voynote` bundle documented well enough that someone else could write an importer. Leaving is always possible.',    chapterAgeTitle: 'Your notes cool',
+    chapterAgeBody: 'The longer a note goes untouched, the further its star slides down the stellar sequence — white, amber, orange, and finally a swollen red giant. No badge, no sort order, no nagging. The board simply looks cold where you stopped thinking.',
+    chapterTrashTitle: 'Deleting is a place',
+    chapterTrashBody: 'Far out past the galaxies there is a black hole. Drag a note into it and it is swallowed. Nothing is really gone — it waits in Swallowed until you empty it — and the gesture is only this satisfying because it can be undone.',
+
+    ageFresh: 'Written today',
+    ageCold: 'A year untouched',
+    zoomFar: 'Regions',
+    zoomMid: 'Connections',
+    zoomNear: 'Words',
 
     ctaTitle: 'Give your ideas somewhere to live.',
     ctaSubtitle: 'Free while it is in beta. Bring your notes over in a minute.',

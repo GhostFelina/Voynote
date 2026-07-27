@@ -130,7 +130,16 @@ const ko: Messages = {
 
     featureExportTitle: '가둬 두지 않습니다',
     featureExportBody:
-      '어떤 보드든 Markdown, PDF, 또는 개방형 `.voynote` 번들로 내보낼 수 있습니다. 다른 사람이 직접 가져오기 도구를 만들 수 있을 만큼 문서화해 두었습니다.',
+      '어떤 보드든 Markdown, PDF, 또는 개방형 `.voynote` 번들로 내보낼 수 있습니다. 다른 사람이 직접 가져오기 도구를 만들 수 있을 만큼 문서화해 두었습니다.',    chapterAgeTitle: '노트는 식어갑니다',
+    chapterAgeBody: '노트를 오래 건드리지 않을수록 그 별은 항성 계열을 따라 흰색에서 호박색, 주황색을 지나 부풀어 오른 적색 거성으로 내려갑니다. 배지도, 정렬도, 잔소리도 없습니다. 생각을 멈춘 자리가 그저 차갑게 보일 뿐입니다.',
+    chapterTrashTitle: '삭제는 장소입니다',
+    chapterTrashBody: '은하 바깥 먼 곳에 블랙홀이 있습니다. 노트를 끌어다 놓으면 삼켜집니다. 정말로 사라지지는 않습니다 — 비울 때까지 \'삼켜진 항목\'에서 기다립니다 — 되돌릴 수 있기에 이 동작이 그토록 통쾌한 것입니다.',
+
+    ageFresh: '오늘 작성',
+    ageCold: '일 년째 그대로',
+    zoomFar: '영역',
+    zoomMid: '연결',
+    zoomNear: '단어',
 
     ctaTitle: '아이디어에게 살 곳을 주세요.',
     ctaSubtitle: '베타 기간에는 무료입니다. 기존 메모도 1분이면 옮길 수 있습니다.',

@@ -128,7 +128,16 @@ const it: Messages = {
 
     featureExportTitle: 'Mai in gabbia',
     featureExportBody:
-      'Esporta qualsiasi bacheca in Markdown, PDF o in un pacchetto aperto `.voynote`, documentato abbastanza bene da permettere a chiunque di scrivere il proprio importatore. Andarsene è sempre possibile.',
+      'Esporta qualsiasi bacheca in Markdown, PDF o in un pacchetto aperto `.voynote`, documentato abbastanza bene da permettere a chiunque di scrivere il proprio importatore. Andarsene è sempre possibile.',    chapterAgeTitle: 'Le tue note si raffreddano',
+    chapterAgeBody: 'Più a lungo una nota resta intatta, più la sua stella scivola lungo la sequenza stellare: bianca, ambra, arancione e infine una gigante rossa gonfia. Nessun badge, nessun ordinamento, nessun promemoria. La bacheca appare semplicemente fredda dove hai smesso di pensare.',
+    chapterTrashTitle: 'Eliminare è un luogo',
+    chapterTrashBody: 'Ben oltre le galassie c\'è un buco nero. Trascinaci dentro una nota e verrà inghiottita. Nulla sparisce davvero — attende in Inghiottite finché non svuoti — e il gesto è così soddisfacente solo perché è reversibile.',
+
+    ageFresh: 'Scritta oggi',
+    ageCold: 'Un anno intatta',
+    zoomFar: 'Regioni',
+    zoomMid: 'Connessioni',
+    zoomNear: 'Parole',
 
     ctaTitle: 'Dai alle tue idee un posto dove vivere.',
     ctaSubtitle: 'Gratis durante la beta. Porta qui i tuoi appunti in un minuto.',

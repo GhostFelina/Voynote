@@ -239,10 +239,32 @@ function AgeDot({ note }: { note: Note }) {
   const { color } = stellarForAge(note.updatedAt);
   return (
     <span
-      className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full"
+      className="mt-[7px] h-[5px] w-[5px] shrink-0 rounded-full"
       style={{ background: color, boxShadow: `0 0 6px ${color}` }}
       aria-hidden="true"
     />
+  );
+}
+
+/**
+ * An empty list.
+ *
+ * A large, very quiet mark and two lines. The temptation is an illustration and
+ * a call to action; the reason not to is that an empty list is nearly always a
+ * *search* that matched nothing, not a user who has never written anything —
+ * and shouting "create your first note!" at someone mid-search is answering a
+ * question they did not ask.
+ */
+function EmptyState({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="flex flex-col items-center px-6 py-14 text-center">
+      <svg viewBox="0 0 48 48" className="h-9 w-9 text-line-strong" aria-hidden="true">
+        <circle cx="24" cy="24" r="15" stroke="currentColor" strokeWidth="1.5" fill="none" />
+        <circle cx="24" cy="24" r="2.4" fill="currentColor" />
+      </svg>
+      <p className="mt-4 text-[13.5px] font-medium text-ink-soft">{title}</p>
+      <p className="mt-1.5 max-w-[26ch] text-[12.5px] leading-[1.6] text-ink-dim">{body}</p>
+    </div>
   );
 }
 
@@ -256,8 +278,8 @@ function SearchField({
   label: string;
 }) {
   return (
-    <div className="px-3 pb-2">
-      <div className="flex items-center gap-2 rounded-lg bg-raised px-2.5 py-1.5">
+    <div className="sticky top-0 z-10 bg-base/85 px-3 pb-2 backdrop-blur-xl">
+      <div className="flex items-center gap-2 rounded-lg bg-raised px-2.5 py-[7px]">
         <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0 text-ink-dim" aria-hidden="true">
           <circle cx="7" cy="7" r="4.2" stroke="currentColor" strokeWidth="1.4" fill="none" />
           <path d="m10.2 10.2 3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
@@ -393,7 +415,7 @@ function GalaxyList({
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {results ? (
           results.length === 0 ? (
-            <p className="px-3 py-8 text-center text-[13px] text-ink-dim">{strings.emptyBody}</p>
+            <EmptyState title={strings.emptyTitle} body={strings.emptyBody} />
           ) : (
             results.map((note) => (
               <NoteRow
@@ -409,10 +431,7 @@ function GalaxyList({
             ))
           )
         ) : galaxies.length === 0 ? (
-          <div className="px-3 py-10 text-center">
-            <p className="text-[14px] text-ink">{strings.emptyTitle}</p>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-dim">{strings.emptyBody}</p>
-          </div>
+          <EmptyState title={strings.emptyTitle} body={strings.emptyBody} />
         ) : (
           galaxies
             .filter((galaxy) => !galaxy.deletedAt)
@@ -584,7 +603,7 @@ function GalaxyNotes({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {visible.length === 0 ? (
-          <p className="px-3 py-8 text-center text-[13px] text-ink-dim">{strings.emptyBody}</p>
+          <EmptyState title={strings.emptyTitle} body={strings.emptyBody} />
         ) : (
           visible.map((note) => (
             <NoteRow
@@ -654,24 +673,60 @@ function NoteRow({
       onClick={onSelect}
       onPointerEnter={() => onHover(note.id)}
       onPointerLeave={() => onHover(null)}
-      className={`flex w-full gap-2 rounded-lg px-2.5 py-2 text-left transition-colors ${
-        selected ? 'bg-neuron-violet/20' : hovered ? 'bg-overlay' : 'hover:bg-raised'
-      }`}
+      className="group relative block w-full px-2 text-left"
     >
-      <AgeDot note={note} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13.5px] font-medium text-ink">
-          {note.title || untitled}
-        </span>
-        <span className="mt-0.5 flex items-baseline gap-1.5">
-          <span className="shrink-0 text-[12px] tabular-nums text-ink-dim">
-            {formatDate(note.updatedAt)}
+      {/*
+        The selection is a filled pill *inside* the padding, not a full-bleed
+        band. Apple Notes does this and it matters more than it sounds: a band
+        that touches both edges reads as a state of the whole list, a pill reads
+        as a state of one row — which is what a selection is.
+      */}
+      <span
+        className={`block rounded-lg px-2.5 py-[9px] transition-colors ${
+          selected
+            ? 'bg-neuron-violet/20'
+            : hovered
+              ? 'bg-overlay'
+              : 'group-hover:bg-raised'
+        }`}
+      >
+        <span className="flex items-start gap-2">
+          <AgeDot note={note} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] font-medium leading-[1.35] tracking-[-0.01em] text-ink">
+              {note.title || untitled}
+            </span>
+            {/*
+              Date and preview share one line, the date first. Apple puts the
+              date first because it is fixed-width enough to scan down the
+              column, while the preview is what you fall back to when two
+              titles look alike.
+            */}
+            <span className="mt-[3px] flex items-baseline gap-1.5 text-[12.5px] leading-[1.35]">
+              <span className="shrink-0 tabular-nums text-ink-soft">
+                {formatDate(note.updatedAt)}
+              </span>
+              {body ? (
+                <span className="min-w-0 flex-1 truncate text-ink-dim">{body}</span>
+              ) : null}
+            </span>
           </span>
-          {body ? (
-            <span className="min-w-0 flex-1 truncate text-[12px] text-ink-dim">{body}</span>
-          ) : null}
         </span>
       </span>
+
+      {/*
+        A hairline between rows, inset to where the text starts rather than
+        running the full width. The inset is the detail that makes a list look
+        typeset instead of tabulated — it groups the rule with the column it
+        divides. Hidden on the last row and around a selection, because a rule
+        touching a filled pill reads as a seam.
+      */}
+      <span
+        className={`ml-[38px] mr-2.5 block h-px bg-line transition-opacity group-last:opacity-0 ${
+          selected || hovered ? 'opacity-0' : 'opacity-100'
+        }`}
+        aria-hidden="true"
+      />
     </button>
   );
 }
@@ -712,32 +767,28 @@ function SwallowedList({
       </PanelHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {notes.length === 0 ? (
-          <p className="px-3 py-8 text-center text-[13px] text-ink-dim">—</p>
-        ) : (
-          notes.map((note) => (
-            <div
-              key={note.id}
-              className="flex items-start gap-2 rounded-lg px-2.5 py-2 transition-colors hover:bg-raised"
-            >
+        {notes.map((note) => (
+          <div key={note.id} className="group px-0">
+            <div className="flex items-start gap-2 rounded-lg px-2.5 py-[9px] transition-colors group-hover:bg-raised">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13.5px] text-ink-soft">
+                <span className="block truncate text-[14px] leading-[1.35] text-ink-soft">
                   {note.title || strings.untitled}
                 </span>
-                <span className="mt-0.5 block text-[12px] text-ink-dim">
+                <span className="mt-[3px] block text-[12.5px] leading-[1.35] text-ink-dim">
                   {note.deletedAt ? formatDate(note.deletedAt) : ''}
                 </span>
               </span>
               <button
                 type="button"
                 onClick={() => onRestore(note.id)}
-                className="shrink-0 rounded-lg px-2 py-1 text-[12px] text-neuron-violet transition-colors hover:bg-neuron-violet/15"
+                className="shrink-0 rounded-lg px-2 py-1 text-[12.5px] text-neuron-violet transition-colors hover:bg-neuron-violet/15"
               >
                 {strings.restore}
               </button>
             </div>
-          ))
-        )}
+            <span className="mx-2.5 block h-px bg-line group-last:opacity-0" aria-hidden="true" />
+          </div>
+        ))}
       </div>
 
       {notes.length > 0 ? (

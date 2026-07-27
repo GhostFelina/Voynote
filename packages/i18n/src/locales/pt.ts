@@ -129,7 +129,16 @@ const pt: Messages = {
 
     featureExportTitle: 'Nunca preso',
     featureExportBody:
-      'Exporta qualquer quadro para Markdown, PDF ou um pacote aberto `.voynote`, documentado ao ponto de outra pessoa conseguir escrever o seu próprio importador. Sair é sempre possível.',
+      'Exporta qualquer quadro para Markdown, PDF ou um pacote aberto `.voynote`, documentado ao ponto de outra pessoa conseguir escrever o seu próprio importador. Sair é sempre possível.',    chapterAgeTitle: 'As suas notas arrefecem',
+    chapterAgeBody: 'Quanto mais tempo uma nota fica intocada, mais a sua estrela desce a sequência estelar: branca, âmbar, laranja e por fim uma gigante vermelha inchada. Sem distintivos, sem ordenações, sem lembretes. O quadro apenas parece frio onde deixou de pensar.',
+    chapterTrashTitle: 'Apagar é um lugar',
+    chapterTrashBody: 'Muito para lá das galáxias há um buraco negro. Arraste uma nota para lá e será engolida. Nada desaparece realmente — espera em Engolidas até esvaziar — e o gesto só é tão satisfatório porque é reversível.',
+
+    ageFresh: 'Escrita hoje',
+    ageCold: 'Um ano intocada',
+    zoomFar: 'Regiões',
+    zoomMid: 'Conexões',
+    zoomNear: 'Palavras',
 
     ctaTitle: 'Dá às tuas ideias um sítio para viver.',
     ctaSubtitle: 'Grátis durante a beta. Trazes as tuas notas num minuto.',
