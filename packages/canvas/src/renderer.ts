@@ -529,29 +529,8 @@ export class NeuralRenderer {
         );
         ctx.restore();
 
-        // A separate, unrotated core flare. Keeping it out of the sprite means
-        // the nucleus stays put while the arms turn around it, which is what
-        // a galaxy actually does.
-        const flareRadius = galaxy.radius * 0.2;
-        const flare = ctx.createRadialGradient(
-          galaxy.x,
-          galaxy.y,
-          0,
-          galaxy.x,
-          galaxy.y,
-          flareRadius,
-        );
-        const core = parseColor(galaxy.color);
-        flare.addColorStop(0, `rgba(255,255,255,${0.55 * breath})`);
-        flare.addColorStop(0.25, `rgba(${core.r},${core.g},${core.b},${0.4 * breath})`);
-        flare.addColorStop(1, `rgba(${core.r},${core.g},${core.b},0)`);
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = flare;
-        ctx.beginPath();
-        ctx.arc(galaxy.x, galaxy.y, flareRadius, 0, Math.PI * 2);
-        ctx.fill();
-
-        this.stats.drawCalls += 2;
+        this.drawGalacticCentre(ctx, galaxy, breath, spin);
+        this.stats.drawCalls += 4;
       }
 
       // --- rim -------------------------------------------------
@@ -570,6 +549,81 @@ export class NeuralRenderer {
       // --- name ------------------------------------------------
       this.drawGalaxyLabel(ctx, galaxy, far, scale, clustered);
     }
+
+    ctx.restore();
+  }
+
+  /**
+   * The galactic centre: a black hole.
+   *
+   * Every galaxy has one, and drawing it is what stops the middle of a galaxy
+   * being a featureless bright blob. The construction, outside in:
+   *
+   *  1. **Accretion disc** — an inclined ellipse of hot gas, brightest on the
+   *     side rotating toward us. Drawn additively, and it turns with the arms.
+   *  2. **Event horizon** — a hard black disc, drawn `source-over` so it
+   *     genuinely *occludes* the additive light behind it. This is the whole
+   *     trick: a black hole has to subtract, and everything else in this
+   *     renderer adds.
+   *  3. **Photon ring** — a thin, almost-white ring hugging the horizon, where
+   *     light orbits before falling in. It is the detail that makes the shape
+   *     legible; without it the horizon reads as a hole in the canvas rather
+   *     than as an object.
+   */
+  private drawGalacticCentre(
+    ctx: CanvasRenderingContext2D,
+    galaxy: Galaxy,
+    breath: number,
+    spin: number,
+  ): void {
+    const { r, g, b } = parseColor(galaxy.color);
+    const horizon = galaxy.radius * 0.055;
+    const disc = horizon * 3.4;
+
+    ctx.save();
+    ctx.translate(galaxy.x, galaxy.y);
+
+    // --- accretion disc ------------------------------------------
+    ctx.rotate(spin * 2.2);
+    ctx.globalCompositeOperation = 'lighter';
+
+    const glow = ctx.createRadialGradient(0, 0, horizon * 0.8, 0, 0, disc);
+    glow.addColorStop(0, `rgba(255,255,255,${0.9 * breath})`);
+    glow.addColorStop(0.22, `rgba(255,236,200,${0.6 * breath})`);
+    glow.addColorStop(0.55, `rgba(${r},${g},${b},${0.28 * breath})`);
+    glow.addColorStop(1, `rgba(${r},${g},${b},0)`);
+
+    ctx.fillStyle = glow;
+    ctx.save();
+    // Flattened hard: a disc seen nearly edge-on is what reads as accretion
+    // rather than as another halo.
+    ctx.scale(1, 0.3);
+    ctx.beginPath();
+    ctx.arc(0, 0, disc, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.rotate(-spin * 2.2);
+
+    // --- event horizon -------------------------------------------
+    // `source-over` black. Everything above is additive, so this is the only
+    // mark in the whole renderer that removes light instead of adding it.
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.arc(0, 0, horizon, 0, Math.PI * 2);
+    ctx.fill();
+
+    // --- photon ring ---------------------------------------------
+    ctx.globalCompositeOperation = 'lighter';
+    const ring = ctx.createRadialGradient(0, 0, horizon * 0.94, 0, 0, horizon * 1.35);
+    ring.addColorStop(0, 'rgba(255,255,255,0)');
+    ring.addColorStop(0.35, `rgba(255,246,224,${0.95 * breath})`);
+    ring.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = ring;
+    ctx.beginPath();
+    ctx.arc(0, 0, horizon * 1.35, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
@@ -652,16 +706,20 @@ export class NeuralRenderer {
       }
     }
 
-    // --- core ------------------------------------------------------
+    // --- bulge -----------------------------------------------------
+    // A soft central bulge, but deliberately *not* a bright core: the black
+    // hole is drawn separately, unrotated, on top of this. Baking a bright
+    // core into the sprite would put a spinning highlight where the nucleus
+    // should sit perfectly still.
     sctx.globalCompositeOperation = 'lighter';
-    const coreRadius = half * 0.1;
-    const core = sctx.createRadialGradient(half, half, 0, half, half, coreRadius);
-    core.addColorStop(0, 'rgba(255,255,255,0.85)');
-    core.addColorStop(0.35, `rgba(${r},${g},${b},0.5)`);
-    core.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    sctx.fillStyle = core;
+    const bulgeRadius = half * 0.26;
+    const bulge = sctx.createRadialGradient(half, half, 0, half, half, bulgeRadius);
+    bulge.addColorStop(0, `rgba(${r},${g},${b},0.34)`);
+    bulge.addColorStop(0.5, `rgba(${r},${g},${b},0.16)`);
+    bulge.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    sctx.fillStyle = bulge;
     sctx.beginPath();
-    sctx.arc(half, half, coreRadius, 0, Math.PI * 2);
+    sctx.arc(half, half, bulgeRadius, 0, Math.PI * 2);
     sctx.fill();
 
     // Bound the cache. A board with hundreds of galaxies is not a board, but
@@ -1364,7 +1422,10 @@ export class NeuralRenderer {
       const base = clustered
         ? 26 + Math.min(node.degree, 14) * 4.5
         : Math.max(node.width, node.height) * 0.72;
-      const radius = base * (0.7 + node.intensity * 0.35);
+      // Intensity is cubed into the radius for hubs, so a giant is obviously a
+      // giant rather than marginally larger than its neighbours. A field of
+      // near-identical points has no hierarchy and nothing to look at.
+      const radius = base * (0.55 + node.intensity * node.intensity * 0.4);
 
       const selected = opts.selection.has(node.id);
       const hovered = opts.hovered === node.id;
@@ -1420,7 +1481,7 @@ export class NeuralRenderer {
         // Sized in screen pixels so it stays exactly one clean point however
         // far out the camera is. In world units it would either vanish or
         // swell into a disc.
-        const core = (1.05 + Math.min(node.degree, 12) * 0.09) / zoom;
+        const core = (1.05 + Math.min(node.degree, 12) * 0.09 + (node.intensity - 1) * 1.6) / zoom;
         ctx.globalAlpha = 1;
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
@@ -1431,7 +1492,8 @@ export class NeuralRenderer {
         // carries the star's temperature — without it every point reads as the
         // same white and the warm minority is lost.
         ctx.globalAlpha = Math.min(1, 0.5 + intensity * 0.3);
-        ctx.fillStyle = node.color;
+        // The star's temperature, not the note body's accent.
+        ctx.fillStyle = node.glow;
         ctx.beginPath();
         ctx.arc(cx, cy, core * 1.9, 0, Math.PI * 2);
         ctx.fill();
@@ -1463,21 +1525,52 @@ export class NeuralRenderer {
       ctx.save();
       ctx.globalAlpha = alpha;
 
-      // Body: a dark glassy fill so the glow reads *behind* the note rather
-      // than through it, plus a coloured rim that carries the accent.
       const { r, g, b } = parseColor(node.color);
+
+      // --- body --------------------------------------------------
+      // Near-black glass with only a whisper of the accent mixed in. The
+      // previous version tinted the fill directly from the note colour, which
+      // meant a pale note became a flat grey slab and a saturated one became a
+      // coloured brick. Neither looked like a note.
       const fill = ctx.createLinearGradient(node.x, node.y, node.x, node.y + node.height);
-      fill.addColorStop(0, `rgba(${(r * 0.16) | 0},${(g * 0.16) | 0},${(b * 0.2) | 0},0.94)`);
-      fill.addColorStop(1, `rgba(${(r * 0.07) | 0},${(g * 0.07) | 0},${(b * 0.1) | 0},0.97)`);
+      fill.addColorStop(0, `rgba(${16 + r * 0.05},${16 + g * 0.05},${22 + b * 0.06},0.95)`);
+      fill.addColorStop(1, `rgba(${7 + r * 0.02},${7 + g * 0.02},${11 + b * 0.03},0.97)`);
 
       this.tracePath(ctx, node);
       ctx.fillStyle = fill;
       ctx.fill();
 
-      ctx.lineWidth = (selected ? 2.2 : hovered ? 1.6 : 1) * scale;
-      ctx.strokeStyle = rgba(node.color, selected ? 1 : hovered ? 0.85 : 0.5);
+      // --- accent ------------------------------------------------
+      // A bar down the inside of the left edge, rather than a coloured outline
+      // around the whole note. An outline in the note's colour fights every
+      // other note on screen; a bar reads as a label and lets the border stay
+      // neutral. Clipped to the shape, so it follows a circle or a diamond.
+      ctx.save();
+      this.tracePath(ctx, node);
+      ctx.clip();
+
+      ctx.fillStyle = rgba(node.color, selected ? 1 : 0.85);
+      ctx.fillRect(node.x, node.y, 3.5, node.height);
+
+      // A single hairline along the top edge. This is what makes a dark
+      // surface read as glass rather than as a hole cut in the background.
+      ctx.fillStyle = 'rgba(255,255,255,0.055)';
+      ctx.fillRect(node.x, node.y, node.width, 1);
+      ctx.restore();
+
+      // --- border ------------------------------------------------
+      // Neutral by default and coloured only when it means something — hover
+      // or selection. Everything on this canvas glows; the note bodies are the
+      // one place that should stay calm.
+      this.tracePath(ctx, node);
+      ctx.lineWidth = (selected ? 1.8 : 1) * scale;
+      ctx.strokeStyle = selected
+        ? rgba(node.color, 1)
+        : hovered
+          ? 'rgba(255,255,255,0.28)'
+          : 'rgba(255,255,255,0.1)';
       ctx.stroke();
-      this.stats.drawCalls += 2;
+      this.stats.drawCalls += 4;
 
       if (showLabels && node.label) {
         this.drawLabel(ctx, node, scale);
@@ -1536,7 +1629,8 @@ export class NeuralRenderer {
    * why labels are skipped below the LOD threshold and while interacting.
    */
   private drawLabel(ctx: CanvasRenderingContext2D, node: GraphNode, scale: number): void {
-    const padding = 14;
+    // Left padding clears the accent bar.
+    const padding = 16;
     const fontSize = 15;
     const lineHeight = fontSize * 1.35;
     const maxWidth = node.width - padding * 2;

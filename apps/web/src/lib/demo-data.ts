@@ -1,4 +1,4 @@
-import { CANVAS, nextGalaxyStyle, stellarForId, uuid } from '@voynote/core';
+import { CANVAS, accentForIndex, nextGalaxyStyle, stellarForId, uuid } from '@voynote/core';
 import type { Edge, Galaxy, Note } from '@voynote/core';
 
 /**
@@ -375,16 +375,22 @@ export function buildDemoBoard(count?: number): DemoBoard {
         rotation: 0,
         style: {
           shape,
-          color: stellarForId(noteId),
+          // Two colours, and they are genuinely different jobs. `color` paints
+          // the note body when you are close enough to read it, so it wants a
+          // saturated accent. `glow` paints the point of light when the board
+          // is a sky, so it wants a star temperature. Using one value for both
+          // gave every note a flat grey slab up close *and* washed out the
+          // warm end of the palette from far away.
+          color: accentForIndex(cluster.accent + (seed.hub ? 0 : index % 3)),
           fontFamily: 'inter',
           fontSize: 15,
           fontWeight: 400,
           opacity: 1,
           borderWidth: 1,
           borderRadius: 18,
-          // Hubs are the giants of the field: brighter, and always white.
+          // Hubs are the giants of the field: white, and far brighter.
           glow: seed.hub ? '#FFFFFF' : stellarForId(noteId),
-          intensity: seed.hub ? 2.4 : 1,
+          intensity: seed.hub ? 3.2 : 1,
         },
         tags: [cluster.tag],
         frameId: null,
@@ -497,7 +503,7 @@ export function buildDemoBoard(count?: number): DemoBoard {
         height: 120,
         style: {
           ...template.style,
-          color: stellarForId(id),
+          color: accentForIndex(i),
           glow: stellarForId(id),
           intensity: 1,
           shape: 'capsule',
