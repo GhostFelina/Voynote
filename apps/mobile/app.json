@@ -2,7 +2,7 @@
   "expo": {
     "name": "Voynote",
     "slug": "voynote",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "orientation": "default",
     "scheme": "voynote",
     "userInterfaceStyle": "dark",
@@ -20,7 +20,7 @@
     ],
     "ios": {
       "bundleIdentifier": "com.ghostfelina.voynote",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "supportsTablet": true,
       "requireFullScreen": false,
       "config": {
@@ -41,7 +41,7 @@
     },
     "android": {
       "package": "com.ghostfelina.voynote",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#000000"

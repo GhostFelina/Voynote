@@ -1,6 +1,6 @@
 {
   "name": "@voynote/canvas",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Voynote neural canvas engine — viewport, spatial index, force layout, renderer.",
   "type": "module",

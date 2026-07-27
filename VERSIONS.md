@@ -20,6 +20,7 @@ one commit — see `scripts/release.mjs`.
 | Version | Date | Summary |
 | --- | --- | --- |
 <!-- releases -->
+| `0.2.1` | 2026-07-27 | Gargantua was drawn upside down; the hole now moves and tilts correctly. |
 | `0.2.0` | 2026-07-27 | The freeze is gone: notes are stars, Gargantua is the wastebasket, and the board has a sky. |
 | `0.1.0` | 2026-07-27 | First cut: monorepo, neural canvas engine, galaxies, 10 locales, Supabase schema with RLS, legal centre. |
 

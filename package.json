@@ -1,6 +1,6 @@
 {
   "name": "voynote",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Voynote — a neural canvas for your notes. Obsidian's depth, Miro's freedom.",
   "license": "SEE LICENSE IN LICENSE",

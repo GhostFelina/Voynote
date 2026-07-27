@@ -7,6 +7,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 <!-- next -->
 
+## 0.2.1 — 2026-07-27
+
+Gargantua was drawn upside down; the hole now moves and tilts correctly.
+
+
 ## 0.2.0 — 2026-07-27
 
 The freeze is gone: notes are stars, Gargantua is the wastebasket, and the board has a sky.

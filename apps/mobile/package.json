@@ -1,6 +1,6 @@
 {
   "name": "@voynote/mobile",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Voynote for iOS and Android — the same canvas, in your pocket.",
   "main": "expo-router/entry",
