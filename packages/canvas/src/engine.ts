@@ -104,6 +104,8 @@ export class CanvasEngine {
   private interacting = false;
   /** True when anything on screen advances with the clock. See `frame`. */
   private hasContinuousAnimation = false;
+  /** Last viewport handed to `onViewportChange`, so it is not spammed. */
+  private reportedViewport = { x: 0, y: 0, zoom: 0 };
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -164,9 +166,20 @@ export class CanvasEngine {
     this.lastFrameTime = timestamp;
 
     const viewportMoving = this.viewport.step(delta);
-    if (viewportMoving) {
-      this.dirty = true;
-      this.callbacks.onViewportChange?.(this.viewport.toJSON());
+    if (viewportMoving) this.dirty = true;
+
+    // Report the viewport whenever it differs from what was last reported,
+    // rather than only while it is animating. A programmatic `fit` changes it
+    // instantly and outside the animation path, which left the toolbar's zoom
+    // readout stuck at whatever it happened to say before.
+    const current = this.viewport.toJSON();
+    if (
+      current.zoom !== this.reportedViewport.zoom ||
+      current.x !== this.reportedViewport.x ||
+      current.y !== this.reportedViewport.y
+    ) {
+      this.reportedViewport = current;
+      this.callbacks.onViewportChange?.(current);
     }
 
     let physicsRunning = false;

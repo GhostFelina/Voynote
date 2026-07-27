@@ -212,6 +212,14 @@ export class NeuralRenderer {
       this.drawNodeBodies(ctx, graph, viewport, opts, showLabels);
     }
 
+    // Galactic centres and labels go last.
+    //
+    // A black hole has to occlude, and every pass above it is additive — drawn
+    // earlier, the neuron glow simply painted over the event horizon and it
+    // vanished. Labels go last for the ordinary reason: nothing should cover
+    // the name of the region you are looking at.
+    this.drawGalaxyOverlay(ctx, viewport, opts, clustered);
+
     if (opts.pendingEdge) this.drawPendingEdge(ctx, opts.pendingEdge, zoom, opts.accentColor);
 
     ctx.restore();
@@ -529,8 +537,7 @@ export class NeuralRenderer {
         );
         ctx.restore();
 
-        this.drawGalacticCentre(ctx, galaxy, breath, spin);
-        this.stats.drawCalls += 4;
+        this.stats.drawCalls += 1;
       }
 
       // --- rim -------------------------------------------------
@@ -546,11 +553,56 @@ export class NeuralRenderer {
         this.stats.drawCalls++;
       }
 
-      // --- name ------------------------------------------------
-      this.drawGalaxyLabel(ctx, galaxy, far, scale, clustered);
     }
 
     ctx.restore();
+  }
+
+  /**
+   * Galactic centres and names, drawn on top of everything.
+   *
+   * Split out of the galaxy pass for two reasons. A black hole must
+   * **occlude**, and every pass between the galaxies and here is additive — so
+   * drawn earlier, the neuron glow simply painted over the event horizon and
+   * it disappeared. And a region's name should never be covered by the
+   * contents of that region.
+   */
+  private drawGalaxyOverlay(
+    ctx: CanvasRenderingContext2D,
+    viewport: Viewport,
+    opts: RenderOptions,
+    clustered: boolean,
+  ): void {
+    if (opts.galaxies.length === 0) return;
+
+    const zoom = viewport.zoom;
+    const scale = 1 / zoom;
+    const view = viewport.visibleRect(400);
+    const far = smoothstep(CANVAS.LOD_LABEL_THRESHOLD, CANVAS.LOD_CLUSTER_THRESHOLD, zoom);
+
+    for (const galaxy of opts.galaxies) {
+      if (galaxy.deletedAt) continue;
+      if (
+        galaxy.x + galaxy.radius < view.x ||
+        galaxy.x - galaxy.radius > view.x + view.width ||
+        galaxy.y + galaxy.radius < view.y ||
+        galaxy.y - galaxy.radius > view.y + view.height
+      ) {
+        continue;
+      }
+
+      const seed = hashString(galaxy.id);
+      const breath = opts.reduceMotion
+        ? 1
+        : 0.82 + 0.28 * Math.sin(opts.time * (0.16 + (seed % 90) / 640) + (seed % 628) / 100);
+      const spin = opts.reduceMotion
+        ? 0
+        : opts.time * (0.012 + (seed % 70) / 5200) * (seed % 2 === 0 ? 1 : -1);
+
+      this.drawGalacticCentre(ctx, galaxy, breath, spin);
+      this.drawGalaxyLabel(ctx, galaxy, far, scale, clustered);
+      this.stats.drawCalls += 5;
+    }
   }
 
   /**
@@ -577,8 +629,13 @@ export class NeuralRenderer {
     spin: number,
   ): void {
     const { r, g, b } = parseColor(galaxy.color);
-    const horizon = galaxy.radius * 0.055;
-    const disc = horizon * 3.4;
+    // Sized as a fraction of the galaxy so it scales with it, but large
+    // enough to survive the surrounding bloom. At 5.5% it was a five-pixel
+    // dot swamped by the neuron glow around it.
+    // Big enough to survive the surrounding bloom, small enough not to become
+    // the subject. At 10% it read as a black dot punched through each galaxy.
+    const horizon = galaxy.radius * 0.07;
+    const disc = horizon * 4;
 
     ctx.save();
     ctx.translate(galaxy.x, galaxy.y);
@@ -751,39 +808,58 @@ export class NeuralRenderer {
     const alpha = clustered ? 1 : 0.25 + far * 0.6;
     if (alpha < 0.06) return;
 
-    const fontSize = (clustered ? 17 : 13) * scale;
-    const y = galaxy.y - galaxy.radius * 0.82 - 18 * scale;
+    const fontSize = (clustered ? 15 : 12) * scale;
+
+    // Offset from the galaxy's *centre* by a fixed number of screen pixels,
+    // not by its radius. Radius-relative placement pushed the name of a large
+    // galaxy far from anything it named, and with several galaxies on screen
+    // the labels ended up floating in the gaps between them.
+    const y = galaxy.y - (34 + fontSize / scale) * scale;
 
     ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-
-    const label = `${galaxy.icon}  ${galaxy.name}`;
     ctx.font = `600 ${fontSize}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
 
-    // A dark plate behind the text, so a name never sits unreadable on top of
-    // its own bright core.
+    // No emoji. Canvas text falls back per-glyph to whatever font the platform
+    // offers, and colour emoji frequently is not among them — half the labels
+    // rendered as tofu boxes. A dot in the galaxy's own colour says the same
+    // thing and cannot fail.
+    const label = galaxy.name;
     const metrics = ctx.measureText(label);
+    const dot = 3.5 * scale;
+    const gap = 7 * scale;
     const padX = 10 * scale;
     const padY = 5 * scale;
 
-    ctx.fillStyle = 'rgba(3,3,6,0.72)';
+    const contentWidth = dot * 2 + gap + metrics.width;
+    const left = galaxy.x - contentWidth / 2;
+
+    // A dark plate, so a name is never unreadable on top of its own core.
+    ctx.fillStyle = 'rgba(3,3,6,0.78)';
     roundRect(
       ctx,
-      galaxy.x - metrics.width / 2 - padX,
+      left - padX,
       y - fontSize * 0.72 - padY,
-      metrics.width + padX * 2,
+      contentWidth + padX * 2,
       fontSize * 1.44 + padY * 2,
       999,
     );
     ctx.fill();
 
-    ctx.fillStyle = rgba(galaxy.color, 0.95);
-    ctx.fillText(label, galaxy.x, y);
+    ctx.fillStyle = galaxy.color;
+    ctx.beginPath();
+    ctx.arc(left + dot, y, dot, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(244,244,247,0.96)';
+    ctx.fillText(label, left + dot * 2 + gap, y);
 
     ctx.restore();
-    this.stats.drawCalls += 2;
+    this.stats.drawCalls += 3;
   }
 
   /* ---------------------------------------------------------------- */
@@ -836,16 +912,20 @@ export class NeuralRenderer {
 
     this.stats.visibleEdges = count;
 
-    // Pass 1: additive glow under the lines. Skipped while interacting and at
-    // low zoom, where it is invisible anyway.
+    // Pass 1: a whisper of additive glow under the lines.
+    //
+    // This used to be 6 screen pixels wide at 10% alpha, which stacked under
+    // the line itself and made every connection read as a fat saturated cord.
+    // Connections are context, not subject: at reading distance you should be
+    // aware of them without them competing with the note you are reading.
     if (!opts.interacting && zoom > 0.3) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
       for (const [key, batch] of this.edgeBatches) {
         const [color, , dim] = key.split('|');
-        ctx.strokeStyle = rgba(color!, dim === 'd' ? 0.03 : 0.1);
-        ctx.lineWidth = 6 / zoom;
+        ctx.strokeStyle = rgba(color!, dim === 'd' ? 0.015 : 0.045);
+        ctx.lineWidth = 3 / zoom;
         ctx.beginPath();
         for (const edge of batch) this.traceEdge(ctx, graph, edge);
         ctx.stroke();
@@ -861,8 +941,12 @@ export class NeuralRenderer {
       const [color, kind, dim] = key.split('|');
       const dimmed = dim === 'd';
 
-      ctx.strokeStyle = rgba(color!, dimmed ? 0.08 : 0.62);
-      ctx.lineWidth = Math.max(0.6 / zoom, (batch[0]?.width ?? 1.5) / Math.max(zoom, 0.5));
+      // Fade the lines out as you zoom in. Far out they carry the structure of
+      // the board and should be clear; close in the note is the subject and a
+      // bright line across it is just noise.
+      const closeness = Math.min(1, Math.max(0, (zoom - 0.3) / 0.7));
+      ctx.strokeStyle = rgba(color!, dimmed ? 0.06 : 0.5 - closeness * 0.24);
+      ctx.lineWidth = Math.max(0.6 / zoom, (batch[0]?.width ?? 1.5) * 0.7 / Math.max(zoom, 0.5));
 
       if (kind === 'dashed') {
         ctx.setLineDash([8 / zoom, 7 / zoom]);
@@ -1226,38 +1310,43 @@ export class NeuralRenderer {
       const fade = Math.sin(t * Math.PI);
 
       // --- filament ----------------------------------------------
-      // A gradient centred on the travelling head, so the connection lights up
-      // *behind and ahead of the signal* rather than all at once.
-      const span = 0.3;
-      const filament = ctx.createLinearGradient(ax, ay, bx, by);
-      filament.addColorStop(0, rgba(edge.color, 0));
-      filament.addColorStop(Math.max(0.001, t - span), rgba(edge.color, 0));
-      filament.addColorStop(t, rgba(edge.color, 1 * fade));
-      filament.addColorStop(Math.min(0.999, t + span), rgba(edge.color, 0));
-      filament.addColorStop(1, rgba(edge.color, 0));
+      // Only the lit stretch around the head is stroked, as a flat colour.
+      //
+      // The obvious implementation is a linear gradient down the whole
+      // connection with stops that follow the head. It looks the same and
+      // costs a `createLinearGradient` *per filament per frame* — up to 240
+      // gradient objects a frame, all allocated and thrown away. Stroking a
+      // short sub-segment is the same image for none of the cost.
+      const span = 0.28;
+      const from = Math.max(0, t - span);
+      const to = Math.min(1, t + span);
 
-      ctx.strokeStyle = filament;
+      ctx.strokeStyle = rgba(edge.color, 0.85 * fade);
       // Width in screen pixels, so a filament stays visible however far out
       // the camera is. In world units it would vanish at galaxy zoom.
       ctx.lineWidth = 2 * scale;
       ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
+      ctx.moveTo(ax + (bx - ax) * from, ay + (by - ay) * from);
+      ctx.lineTo(ax + (bx - ax) * to, ay + (by - ay) * to);
       ctx.stroke();
 
       // --- head ---------------------------------------------------
+      // Blitted from the shared glow cache rather than built as a radial
+      // gradient, for the same reason.
       const hx = ax + (bx - ax) * t;
       const hy = ay + (by - ay) * t;
-      const headRadius = 10 * scale;
+      const headSprite = this.glow.get(edge.color, 14, 1.5);
+      const headDrawn = headSprite.radius * scale * 0.9;
 
-      const head = ctx.createRadialGradient(hx, hy, 0, hx, hy, headRadius);
-      head.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`);
-      head.addColorStop(0.3, rgba(edge.color, 0.55 * fade));
-      head.addColorStop(1, rgba(edge.color, 0));
-      ctx.fillStyle = head;
-      ctx.beginPath();
-      ctx.arc(hx, hy, headRadius, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = fade;
+      ctx.drawImage(
+        headSprite.canvas as CanvasImageSource,
+        hx - headDrawn,
+        hy - headDrawn,
+        headDrawn * 2,
+        headDrawn * 2,
+      );
+      ctx.globalAlpha = 1;
 
       // --- discharge ----------------------------------------------
       // A quarter of firings escalate. `seed % 4` picks a stable subset, so
@@ -1279,20 +1368,22 @@ export class NeuralRenderer {
         strokePolyline(ctx, path);
 
         // Both terminals flash — a synapse firing lights what it connects.
+        const flashSprite = this.glow.get(edge.color, 32, 2);
+        const flashDrawn = flashSprite.radius * scale;
+        ctx.globalAlpha = bolt;
         for (const [tx, ty] of [
           [ax, ay],
           [bx, by],
         ]) {
-          const flashRadius = 22 * scale;
-          const flash = ctx.createRadialGradient(tx!, ty!, 0, tx!, ty!, flashRadius);
-          flash.addColorStop(0, `rgba(255,255,255,${0.5 * bolt})`);
-          flash.addColorStop(0.4, rgba(edge.color, 0.3 * bolt));
-          flash.addColorStop(1, rgba(edge.color, 0));
-          ctx.fillStyle = flash;
-          ctx.beginPath();
-          ctx.arc(tx!, ty!, flashRadius, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.drawImage(
+            flashSprite.canvas as CanvasImageSource,
+            tx! - flashDrawn,
+            ty! - flashDrawn,
+            flashDrawn * 2,
+            flashDrawn * 2,
+          );
         }
+        ctx.globalAlpha = 1;
       }
 
       drawn++;
@@ -1448,20 +1539,27 @@ export class NeuralRenderer {
         const slow = 0.11 + ((seed >>> 8) % 90) / 620;
         const phase = (seed % 628) / 100;
         twinkle =
-          1 +
-          0.3 * Math.sin(opts.time * fast + phase) +
-          0.16 * Math.sin(opts.time * slow + phase * 1.7);
+          0.78 +
+          0.16 * Math.sin(opts.time * fast + phase) +
+          0.09 * Math.sin(opts.time * slow + phase * 1.7);
       }
 
+      // **Twinkle is applied as alpha, never as a sprite parameter.**
+      //
+      // `GlowCache` keys on (colour, radius, intensity), quantising intensity
+      // to quarter steps. Feeding a continuously varying twinkle into it meant
+      // every neuron crossed a new bucket several times a second, so the cache
+      // rendered a fresh gradient sprite per node per second and then thrashed
+      // against its own 192-entry limit. That alone was most of the frame time.
+      //
+      // The sprite is the *shape*; brightness belongs on the context.
       const intensity =
-        (dimmed ? 0.25 : 1) *
-        (selected ? 1.7 : hovered ? 1.3 : 1) *
-        node.intensity *
-        twinkle;
+        (dimmed ? 0.25 : 1) * (selected ? 1.7 : hovered ? 1.3 : 1) * node.intensity;
 
       const sprite = this.glow.get(node.glow, radius * zoom, intensity);
       const drawn = sprite.radius / zoom;
 
+      ctx.globalAlpha = Math.max(0, Math.min(1, twinkle));
       ctx.drawImage(
         sprite.canvas as CanvasImageSource,
         cx - drawn,
@@ -1469,6 +1567,7 @@ export class NeuralRenderer {
         drawn * 2,
         drawn * 2,
       );
+      ctx.globalAlpha = 1;
 
       // At galaxy zoom, a hard white core on top of the halo.
       //
@@ -1533,8 +1632,8 @@ export class NeuralRenderer {
       // meant a pale note became a flat grey slab and a saturated one became a
       // coloured brick. Neither looked like a note.
       const fill = ctx.createLinearGradient(node.x, node.y, node.x, node.y + node.height);
-      fill.addColorStop(0, `rgba(${16 + r * 0.05},${16 + g * 0.05},${22 + b * 0.06},0.95)`);
-      fill.addColorStop(1, `rgba(${7 + r * 0.02},${7 + g * 0.02},${11 + b * 0.03},0.97)`);
+      fill.addColorStop(0, `rgba(${24 + r * 0.06},${24 + g * 0.06},${32 + b * 0.07},0.97)`);
+      fill.addColorStop(1, `rgba(${13 + r * 0.03},${13 + g * 0.03},${19 + b * 0.04},0.99)`);
 
       this.tracePath(ctx, node);
       ctx.fillStyle = fill;
@@ -1554,7 +1653,7 @@ export class NeuralRenderer {
 
       // A single hairline along the top edge. This is what makes a dark
       // surface read as glass rather than as a hole cut in the background.
-      ctx.fillStyle = 'rgba(255,255,255,0.055)';
+      ctx.fillStyle = 'rgba(255,255,255,0.085)';
       ctx.fillRect(node.x, node.y, node.width, 1);
       ctx.restore();
 
@@ -1567,8 +1666,8 @@ export class NeuralRenderer {
       ctx.strokeStyle = selected
         ? rgba(node.color, 1)
         : hovered
-          ? 'rgba(255,255,255,0.28)'
-          : 'rgba(255,255,255,0.1)';
+          ? 'rgba(255,255,255,0.32)'
+          : 'rgba(255,255,255,0.14)';
       ctx.stroke();
       this.stats.drawCalls += 4;
 

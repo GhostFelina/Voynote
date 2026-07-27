@@ -141,6 +141,11 @@ export function DemoWorkbench({ strings, ariaLabel }: { strings: WorkbenchString
       if (now - last >= 1000) {
         setFps(Math.round((frames * 1000) / (now - last)));
         setVisibleNodes(engine.current?.renderStats.visibleNodes ?? 0);
+        // Sampled rather than pushed. The engine reports the viewport when it
+        // changes, but the initial programmatic framing happens in the same
+        // frame the engine starts, and the readout could latch at its default
+        // of 100%. Reading it once a second is cheap and cannot get stuck.
+        setZoom(engine.current?.viewport.zoom ?? 1);
         frames = 0;
         last = now;
       }

@@ -30,6 +30,14 @@ interface Seed {
   hub?: boolean;
 }
 
+/**
+ * Galaxy centres are spaced so neighbours clear each other.
+ *
+ * A galaxy measures out to roughly 1000 world units from its centre, so the
+ * original 1500-unit spacing guaranteed overlap — nine galaxies merged into
+ * one bright smear and the whole point of the view was lost. Centres are now
+ * at least ~2800 apart.
+ */
 interface Cluster {
   tag: string;
   /** Human name shown on the galaxy when zoomed out. */
@@ -78,8 +86,8 @@ const CLUSTERS: Cluster[] = [
   {
     tag: 'writing',
     label: 'Writing',
-    cx: 1500,
-    cy: -700,
+    cx: 3000,
+    cy: -1500,
     accent: 3,
     spread: 300,
     notes: [
@@ -102,8 +110,8 @@ const CLUSTERS: Cluster[] = [
   {
     tag: 'product',
     label: 'Product',
-    cx: 1500,
-    cy: 750,
+    cx: 3000,
+    cy: 1550,
     accent: 1,
     spread: 300,
     notes: [
@@ -126,8 +134,8 @@ const CLUSTERS: Cluster[] = [
   {
     tag: 'engineering',
     label: 'Engineering',
-    cx: -1500,
-    cy: 750,
+    cx: -3000,
+    cy: 1550,
     accent: 2,
     spread: 300,
     notes: [
@@ -151,8 +159,8 @@ const CLUSTERS: Cluster[] = [
   {
     tag: 'learning',
     label: 'Learning',
-    cx: -1500,
-    cy: -700,
+    cx: -3000,
+    cy: -1500,
     accent: 4,
     spread: 300,
     notes: [
@@ -174,7 +182,7 @@ const CLUSTERS: Cluster[] = [
     tag: 'reading',
     label: 'Reading',
     cx: 0,
-    cy: -1500,
+    cy: -3100,
     accent: 8,
     spread: 280,
     notes: [
@@ -193,7 +201,7 @@ const CLUSTERS: Cluster[] = [
   {
     tag: 'travel',
     label: 'Travel',
-    cx: 2600,
+    cx: 5400,
     cy: 0,
     accent: 5,
     spread: 260,
@@ -213,7 +221,7 @@ const CLUSTERS: Cluster[] = [
   {
     tag: 'habits',
     label: 'Habits',
-    cx: -2600,
+    cx: -5400,
     cy: 0,
     accent: 6,
     spread: 270,
@@ -235,8 +243,8 @@ const CLUSTERS: Cluster[] = [
   {
     tag: 'inbox',
     label: 'Inbox',
-    cx: 700,
-    cy: -2300,
+    cx: 1600,
+    cy: -5000,
     accent: 9,
     spread: 340,
     notes: [
