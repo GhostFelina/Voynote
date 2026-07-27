@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Weekly, so a newly-published advisory against a pinned dependency surfaces
+  # even when nobody has pushed.
+  schedule:
+    - cron: '23 6 * * 1'
+
+# The default token is read-only unless a job asks for more. A workflow that
+# can write to the repository is a workflow an attacker can use to write to the
+# repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # --------------------------------------------------------------------------
+  # Secrets
+  # --------------------------------------------------------------------------
+  # Runs first and separately. If a secret has leaked, that is the only thing
+  # anyone should be looking at, and it should not be buried under lint output.
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history: a secret removed in the most recent commit is still a
+          # leaked secret, and a shallow clone would not see it.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Scan working tree
+        run: node scripts/check-secrets.mjs
+
+      - name: Scan every commit
+        run: |
+          set -euo pipefail
+          # Filenames that must never appear in any commit, ever.
+          if git rev-list --objects --all \
+            | git cat-file --batch-check='%(objecttype) %(objectname) %(rest)' \
+            | awk '$1=="blob"{print $3}' \
+            | grep -iE '(^|/)\.env($|\.)|\.pem$|\.p8$|\.p12$|\.key$|service-account.*\.json$|\.keystore$|\.jks$' \
+            | grep -v '\.env\.example$'; then
+            echo "::error::A credential-bearing file exists somewhere in history."
+            echo "Removing it from HEAD is not enough — rewrite history AND rotate the credential."
+            exit 1
+          fi
+          echo "No credential-bearing filenames in any commit."
+
+  # --------------------------------------------------------------------------
+  # Correctness
+  # --------------------------------------------------------------------------
+  verify:
+    name: Types, translations, build
+    runs-on: ubuntu-latest
+    needs: secrets
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # `npm ci` rather than `npm install`: it installs exactly the lockfile and
+      # fails if the lockfile and manifests disagree, which is what makes a CI
+      # build reproducible.
+      - run: npm ci --ignore-scripts
+
+      - name: Translations are complete
+        run: node scripts/i18n-check.mjs
+
+      - name: Typecheck
+        run: |
+          for dir in packages/core packages/i18n packages/canvas apps/web; do
+            echo "── $dir"
+            (cd "$dir" && ../../node_modules/.bin/tsc --noEmit)
+          done
+
+      - name: Build
+        run: npm run build:web
+        env:
+          # The build must succeed with no credentials at all. If it does not,
+          # something reads a secret at build time that should be reading it at
+          # request time.
+          NEXT_PUBLIC_SITE_URL: https://voynote.app
+
+  # --------------------------------------------------------------------------
+  # Dependencies
+  # --------------------------------------------------------------------------
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    needs: secrets
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      # Fails on high and critical only. Failing on `low` trains people to
+      # ignore the job, which is worse than not running it.
+      - name: Audit
+        run: npm audit --audit-level=high
+
+      - name: Licence check
+        run: |
+          set -euo pipefail
+          # Copyleft licences that would impose obligations on this codebase.
+          # Not a legal opinion — a tripwire, so a licence change in a
+          # transitive dependency is noticed rather than discovered later.
+          FORBIDDEN='GPL-2.0|GPL-3.0|AGPL|SSPL|BUSL|CC-BY-NC'
+          if npm ls --all --json 2>/dev/null \
+            | grep -oE '"license":\s*"[^"]+"' \
+            | grep -E "$FORBIDDEN"; then
+            echo "::error::A dependency carries a licence that needs review before shipping."
+            exit 1
+          fi
+          echo "No copyleft or source-available licences in the tree."

@@ -23,7 +23,7 @@
 import { CANVAS, anchorPoint, bezierPoint, edgeCurve } from '@voynote/core';
 import type { Galaxy, Graph, GraphEdge, GraphNode, Point } from '@voynote/core';
 
-import { GlowCache, parseColor, rgba } from './glow';
+import { GlowCache, StarCache, parseColor, rgba } from './glow';
 import type { Viewport } from './viewport';
 
 export type Surface = HTMLCanvasElement | OffscreenCanvas;
@@ -87,6 +87,8 @@ export interface RenderStats {
 export class NeuralRenderer {
   private ctx: CanvasRenderingContext2D;
   private glow: GlowCache;
+  /** Spiked star sprites, used for neurons at galaxy zoom. */
+  private stars: StarCache;
 
   /** Device pixel ratio, capped — see `resize`. */
   private dpr = 1;
@@ -142,6 +144,7 @@ export class NeuralRenderer {
     this.ctx = ctx;
     this.createSurface = createSurface;
     this.glow = new GlowCache(createSurface);
+    this.stars = new StarCache(createSurface);
   }
 
   /**
@@ -798,6 +801,19 @@ export class NeuralRenderer {
    * mean it is either microscopic when zoomed out — exactly when it matters
    * most — or absurdly large when zoomed in.
    */
+  /**
+   * A galaxy's name.
+   *
+   * Deliberately quiet: small, uppercase, widely letterspaced, no background
+   * plate and no icon. The pill-shaped chips this replaced read as UI badges
+   * sitting on top of the image — nine of them turned a night sky into a
+   * dashboard. Letterspaced capitals at low contrast read as a *caption on*
+   * the image instead, which is what a label of a region should be.
+   *
+   * Drawn in screen-space metrics so it stays a constant size at any zoom, and
+   * with a soft shadow rather than a plate so it survives a bright core
+   * underneath without boxing itself off.
+   */
   private drawGalaxyLabel(
     ctx: CanvasRenderingContext2D,
     galaxy: Galaxy,
@@ -805,61 +821,47 @@ export class NeuralRenderer {
     scale: number,
     clustered: boolean,
   ): void {
-    const alpha = clustered ? 1 : 0.25 + far * 0.6;
-    if (alpha < 0.06) return;
+    const alpha = clustered ? 0.72 : 0.16 + far * 0.4;
+    if (alpha < 0.05) return;
 
-    const fontSize = (clustered ? 15 : 12) * scale;
-
-    // Offset from the galaxy's *centre* by a fixed number of screen pixels,
-    // not by its radius. Radius-relative placement pushed the name of a large
-    // galaxy far from anything it named, and with several galaxies on screen
-    // the labels ended up floating in the gaps between them.
-    const y = galaxy.y - (34 + fontSize / scale) * scale;
+    const fontSize = 11 * scale;
+    const y = galaxy.y - (30 + fontSize / scale) * scale;
 
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `600 ${fontSize}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+    ctx.font = `500 ${fontSize}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
 
-    // No emoji. Canvas text falls back per-glyph to whatever font the platform
+    // No emoji. Canvas text falls back per glyph to whatever font the platform
     // offers, and colour emoji frequently is not among them — half the labels
-    // rendered as tofu boxes. A dot in the galaxy's own colour says the same
-    // thing and cannot fail.
-    const label = galaxy.name;
-    const metrics = ctx.measureText(label);
-    const dot = 3.5 * scale;
-    const gap = 7 * scale;
-    const padX = 10 * scale;
-    const padY = 5 * scale;
+    // rendered as tofu boxes.
+    //
+    // Letterspacing is applied by hand: `ctx.letterSpacing` is not supported
+    // everywhere yet, and drawing character by character is exact.
+    const label = galaxy.name.toUpperCase();
+    const tracking = 2.2 * scale;
 
-    const contentWidth = dot * 2 + gap + metrics.width;
-    const left = galaxy.x - contentWidth / 2;
+    let total = 0;
+    for (const char of label) total += ctx.measureText(char).width + tracking;
+    total -= tracking;
 
-    // A dark plate, so a name is never unreadable on top of its own core.
-    ctx.fillStyle = 'rgba(3,3,6,0.78)';
-    roundRect(
-      ctx,
-      left - padX,
-      y - fontSize * 0.72 - padY,
-      contentWidth + padX * 2,
-      fontSize * 1.44 + padY * 2,
-      999,
-    );
-    ctx.fill();
-
-    ctx.fillStyle = galaxy.color;
-    ctx.beginPath();
-    ctx.arc(left + dot, y, dot, 0, Math.PI * 2);
-    ctx.fill();
+    // A soft shadow instead of a plate. Keeps the name readable over a bright
+    // core without drawing a box around it.
+    ctx.shadowColor = 'rgba(0,0,0,0.9)';
+    ctx.shadowBlur = 8 * scale;
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(244,244,247,0.96)';
-    ctx.fillText(label, left + dot * 2 + gap, y);
+    let cursor = galaxy.x - total / 2;
+    for (const char of label) {
+      ctx.fillText(char, cursor, y);
+      cursor += ctx.measureText(char).width + tracking;
+    }
 
     ctx.restore();
-    this.stats.drawCalls += 3;
+    this.stats.drawCalls++;
   }
 
   /* ---------------------------------------------------------------- */
@@ -1188,40 +1190,7 @@ export class NeuralRenderer {
         ctx.arc(head.x, head.y, 1.5 * scale, 0, Math.PI * 2);
         ctx.fill();
 
-        // --- arc ----------------------------------------------
-        // A third of firings escalate into a full discharge. `seed % 3` picks
-        // a stable subset, so the same synapses are the dramatic ones rather
-        // than the whole board flickering at random.
-        if (seed % 3 === 0 && cycle < 0.2) {
-          const bolt = 1 - cycle / 0.2;
-          const path = jaggedBetween(from, to, seed + Math.floor(time * 30));
-
-          ctx.strokeStyle = rgba(edge.color, 0.34 * bolt);
-          ctx.lineWidth = 6 * scale;
-          strokePolyline(ctx, path);
-
-          ctx.strokeStyle = `rgba(255,255,255,${0.92 * bolt})`;
-          ctx.lineWidth = 1.4 * scale;
-          strokePolyline(ctx, path);
-
-          // Terminals flash when the synapse arcs.
-          for (const terminal of [from, to]) {
-            const flash = ctx.createRadialGradient(
-              terminal.x,
-              terminal.y,
-              0,
-              terminal.x,
-              terminal.y,
-              40 * scale,
-            );
-            flash.addColorStop(0, rgba(edge.color, 0.45 * bolt));
-            flash.addColorStop(1, rgba(edge.color, 0));
-            ctx.fillStyle = flash;
-            ctx.beginPath();
-            ctx.arc(terminal.x, terminal.y, 40 * scale, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
+        // Discharges removed here too, for the same reason.
 
         this.stats.drawCalls++;
       }
@@ -1348,43 +1317,9 @@ export class NeuralRenderer {
       );
       ctx.globalAlpha = 1;
 
-      // --- discharge ----------------------------------------------
-      // A quarter of firings escalate. `seed % 4` picks a stable subset, so
-      // the same synapses are the dramatic ones every time round.
-      if (seed % 3 === 0 && cycle < 0.13) {
-        const bolt = 1 - cycle / 0.13;
-        const path = jaggedBetween(
-          { x: ax, y: ay },
-          { x: bx, y: by },
-          seed + Math.floor(time * 24),
-        );
-
-        ctx.strokeStyle = rgba(edge.color, 0.4 * bolt);
-        ctx.lineWidth = 5 * scale;
-        strokePolyline(ctx, path);
-
-        ctx.strokeStyle = `rgba(255,255,255,${0.95 * bolt})`;
-        ctx.lineWidth = 1.2 * scale;
-        strokePolyline(ctx, path);
-
-        // Both terminals flash — a synapse firing lights what it connects.
-        const flashSprite = this.glow.get(edge.color, 32, 2);
-        const flashDrawn = flashSprite.radius * scale;
-        ctx.globalAlpha = bolt;
-        for (const [tx, ty] of [
-          [ax, ay],
-          [bx, by],
-        ]) {
-          ctx.drawImage(
-            flashSprite.canvas as CanvasImageSource,
-            tx! - flashDrawn,
-            ty! - flashDrawn,
-            flashDrawn * 2,
-            flashDrawn * 2,
-          );
-        }
-        ctx.globalAlpha = 1;
-      }
+      // Discharges removed. A jagged bolt is a loud effect and it kept
+      // pulling the eye to one random synapse instead of letting the field
+      // read as a whole. The travelling signal alone carries the life.
 
       drawn++;
     }
@@ -1556,7 +1491,12 @@ export class NeuralRenderer {
       const intensity =
         (dimmed ? 0.25 : 1) * (selected ? 1.7 : hovered ? 1.3 : 1) * node.intensity;
 
-      const sprite = this.glow.get(node.glow, radius * zoom, intensity);
+      // A spiked star sprite at galaxy zoom, a soft halo when close in. What
+      // the eye reads as a *star* is a needle-thin cross of light through a
+      // tiny bright core; a radial gradient alone is only ever a dot.
+      const sprite = clustered
+        ? this.stars.get(node.glow, radius * zoom * 2.6, intensity)
+        : this.glow.get(node.glow, radius * zoom, intensity);
       const drawn = sprite.radius / zoom;
 
       ctx.globalAlpha = Math.max(0, Math.min(1, twinkle));
@@ -1576,28 +1516,9 @@ export class NeuralRenderer {
       // core is sized in screen pixels rather than world units so it stays
       // exactly one clean point however far out the camera is — in world
       // units it would either vanish or turn into a disc.
-      if (clustered && !dimmed) {
-        // Sized in screen pixels so it stays exactly one clean point however
-        // far out the camera is. In world units it would either vanish or
-        // swell into a disc.
-        const core = (1.05 + Math.min(node.degree, 12) * 0.09 + (node.intensity - 1) * 1.6) / zoom;
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(cx, cy, core, 0, Math.PI * 2);
-        ctx.fill();
-
-        // A tiny coloured ring just outside the white core. This is what
-        // carries the star's temperature — without it every point reads as the
-        // same white and the warm minority is lost.
-        ctx.globalAlpha = Math.min(1, 0.5 + intensity * 0.3);
-        // The star's temperature, not the note body's accent.
-        ctx.fillStyle = node.glow;
-        ctx.beginPath();
-        ctx.arc(cx, cy, core * 1.9, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
+      // No hand-drawn core here any more: the star sprite carries its own
+      // white centre and coloured ring, and a second one on top only fattened
+      // the point back into a blob.
 
       this.stats.drawCalls++;
     }
@@ -1811,6 +1732,7 @@ export class NeuralRenderer {
 
   dispose(): void {
     this.glow.clear();
+    this.stars.clear();
     this.galaxyCache.clear();
     this.nebulaSprites = [];
     this.nebulaBuffer = null;
@@ -1889,54 +1811,6 @@ function hashString(input: string): number {
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
-}
-
-/**
- * A jagged path between two points, by midpoint displacement.
- *
- * Seeded rather than random: passing a seed that advances with time gives the
- * flicker of a live arc, while the same seed always produces the same shape —
- * so a paused board draws a stable bolt instead of a jittering one.
- */
-function jaggedBetween(from: Point, to: Point, seed: number): number[] {
-  const random = mulberry32(seed);
-  let points = [from.x, from.y, to.x, to.y];
-  let amplitude = Math.hypot(to.x - from.x, to.y - from.y) * 0.12;
-
-  for (let depth = 0; depth < 3; depth++) {
-    const next: number[] = [points[0]!, points[1]!];
-
-    for (let i = 0; i < points.length - 2; i += 2) {
-      const x1 = points[i]!;
-      const y1 = points[i + 1]!;
-      const x2 = points[i + 2]!;
-      const y2 = points[i + 3]!;
-
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      const length = Math.hypot(dx, dy) || 1;
-      const offset = (random() - 0.5) * amplitude;
-
-      next.push(
-        (x1 + x2) / 2 + (-dy / length) * offset,
-        (y1 + y2) / 2 + (dx / length) * offset,
-        x2,
-        y2,
-      );
-    }
-
-    points = next;
-    amplitude *= 0.55;
-  }
-
-  return points;
-}
-
-function strokePolyline(ctx: CanvasRenderingContext2D, points: number[]): void {
-  ctx.beginPath();
-  ctx.moveTo(points[0]!, points[1]!);
-  for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i]!, points[i + 1]!);
-  ctx.stroke();
 }
 
 /** Small, fast, seedable PRNG. Deterministic arms across frames and reloads. */

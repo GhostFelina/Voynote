@@ -235,7 +235,7 @@ kullanıyor.
    - Services ID → `com.ghostfelina.voynote.web`
    - Team ID
    - Key ID
-   - `.p8` dosyasının **tüm içeriği** (`-----BEGIN PRIVATE KEY-----` dâhil)
+   - `.p8` dosyasının **tüm içeriği** (ilk `BEGIN PRIVATE KEY` satırı dâhil)
 
 ---
 

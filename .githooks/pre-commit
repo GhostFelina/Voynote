@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#
+# Voynote pre-commit hook.
+#
+# Blocks a commit that would put a secret into history. This is the only cheap
+# moment to catch one: after a commit, the fix is a history rewrite *and*
+# rotating the credential, because anyone who cloned in between still has it.
+#
+# Install (once, per clone):
+#   git config core.hooksPath .githooks
+#
+# Bypassing is possible with --no-verify, and CI runs the same check, so a
+# bypass only delays the failure rather than hiding it.
+#
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "  pre-commit: node not found, skipping the secret scan." >&2
+  exit 0
+fi
+
+node "$ROOT/scripts/check-secrets.mjs" --staged
