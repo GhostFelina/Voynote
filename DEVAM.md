@@ -1,7 +1,7 @@
 # Voynote — devam notu
 
 **Son güncelleme:** 2026-07-28
-**Dal:** `main` — commit'ler `a7f9197` ve `e57d7b6`
+**Dal:** `main` — `a7f9197`, `e57d7b6`, `f10172a`, `de1245a`
 **Canlı:** https://voynote.vercel.app (Vercel projesi `voynote`)
 **Çalıştırma:** `npm run dev` → http://localhost:3000/tr/demo
 
@@ -113,28 +113,36 @@ document.visibilityState  // 'visible' olmalı
 
 ---
 
-## 5. SIRADAKİ İŞ (yapılmadı)
+## 5. Son tur (BİTTİ)
 
-1. **Not başına özelleştirme.** "Düzenle / sil / galaksiye taşı" var; nota
-   *özel renk ve şekil* seçimi yok. `note.style.color` / `style.shape` alanları
-   duruyor, editöre bir seçici eklenecek. (Not: yıldız rengi artık **yaştan**
-   türüyor, o yüzden özel renk gövde/kart aksanını etkiler, yıldızı değil —
-   tasarım kararı olarak netleştirilmeli.)
-2. **Uzak zoom'da galaksi etiketleri üst üste biniyor.** Etiket artık sabit
-   ekran boyutunda olduğu için çok uzakta adlar çakışıyor. Galaksinin ekran
-   yarıçapı ada yetmiyorsa etiketi gizle (`drawGalaxyLabel` başında bir eşik).
-3. **Işıma/bağlantı ayarı şu an pano geneli**, galaksi başına değil. Kullanıcı
-   "galaksilerin ışığı" demişti; galaksi başına istenirse `Galaxy` tipine alan
-   eklenip `RenderOptions` yerine düğüm bazında okunmalı.
-4. **Kare süresi son ölçümü yapılamadı** — Chrome arka plandaki sekmede
+- **Not özelleştirme:** editörde renk + parlaklık. Şekil *bilerek yok* —
+  kutular kalktığı için hiçbir şey yapmazdı. Renk kartın aksanını ve nottan
+  çıkan bağlantıları boyar; **yıldızın rengini değil**, çünkü o yaştan geliyor
+  ve elle değiştirilebilseydi çürüme sinyali anlamsızlaşırdı. `styleNote`
+  bilerek `updatedAt`'i güncellemiyor.
+- **Işıma galaksi başına:** `Galaxy.glow`, `setGalaxies` içinde üye düğümlere
+  `glowScale` olarak yazılıyor (kare başına map lookup yok).
+- **Uzak zoom etiket yığılması:** galaksinin ekran genişliği adı taşıyamıyorsa
+  etiket çizilmiyor.
+
+---
+
+## 6. SIRADAKİ İŞ (yapılmadı)
+
+1. **Kare süresi son ölçümü yapılamadı** — Chrome arka plandaki sekmede
    `requestAnimationFrame`'i askıya alıyor. Pencere önde iken tekrar ölç
-   (bkz. §1 sonundaki uyarı).
-5. `apps/mobile` typecheck'i bağımlılıkları kurulu olmadığı için kırık
+   (bkz. §1 sonundaki uyarı). Beklenen: ~16 ms.
+2. **Gargantua ayarları kalıcı değil** — sayfa yenilenince `DEFAULT_GARGANTUA`'ya
+   dönüyor. localStorage veya board ayarlarına yazılmalı.
+3. **Galaksi çekirdeği seçilemiyor** — `galaxyCoreFor(id)` ile id'den türüyor,
+   panelde yalnızca gösteriliyor. Seçilebilir olması için `Galaxy`'ye alan +
+   migration gerekir.
+4. `apps/mobile` typecheck'i bağımlılıkları kurulu olmadığı için kırık
    (önceden beri). `npm run typecheck` bu yüzden kırmızı; web/core/canvas temiz.
 
 ---
 
-## 6. Doğrulama
+## 7. Doğrulama
 
 ```bash
 npx tsc --noEmit -p packages/core/tsconfig.json     # temiz
