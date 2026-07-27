@@ -1,7 +1,8 @@
 # Voynote — devam notu
 
-**Son güncelleme:** 2026-07-27
-**Dal:** `main` (commit atılmadı, çalışma ağacında duruyor)
+**Son güncelleme:** 2026-07-28
+**Dal:** `main` — commit'ler `a7f9197` ve `e57d7b6`
+**Canlı:** https://voynote.vercel.app (Vercel projesi `voynote`)
 **Çalıştırma:** `npm run dev` → http://localhost:3000/tr/demo
 
 Bu dosya, oturum yarıda kalırsa kaldığı yerden devam edebilmek içindir.
@@ -97,26 +98,43 @@ document.visibilityState  // 'visible' olmalı
 
 ---
 
-## 4. SIRADAKİ İŞ (yapılmadı)
+## 4. Sonradan eklenenler (BİTTİ)
 
-1. **Gargantua'yı mouse ile konumlandırma** — kullanıcı isteği. Motorda
-   `gargantua` şu an `placeGargantua()` ile türetiliyor; kullanıcı sürüklerse
-   `isPinned` benzeri bir kilit gerekiyor ki yeniden hesaplanmasın.
-2. **Gargantua görsel ayarları paneli** — parlaklık, disk hızı, yoğunluk
-   (doppler), renk, mercek etkisi (suction/intensity). `GargantuaLayer.render`
-   şu an sabit değerler yazıyor; bunları prop'a çevir.
-3. **Nöron bağlantısı / ışık ayarı arayüzü** — `RenderOptions.linkStrength` ve
-   `glowStrength` motorda hazır, henüz arayüze bağlanmadı.
-4. **Vercel'e deploy** — proje henüz Vercel'de yok, kullanıcı eklenmesini
-   istedi.
-5. Uzak zoom'da galaksi etiketleri üst üste biniyor; ekran yarıçapı ada
-   yetmiyorsa etiketi gizle.
-6. `apps/mobile` typecheck'i bağımlılıkları kurulu olmadığı için kırık
+- **Gargantua sürüklenebilir.** `setGargantuaPosition` konumu sabitliyor
+  (`gargantuaPlacement`), böylece `placeGargantua()` geri çekmiyor.
+  `resetGargantuaPosition()` otomatiğe döndürüyor.
+- **Görsel ayar paneli** (`canvas-controls.tsx`): ışıma, bağlantılar,
+  parlaklık, disk hızı, eğim, doppler, yıldız yoğunluğu, mercek etkisi, renk.
+  10 dile çevrildi.
+- **Galaksi sürüklenebilir** (üyeleriyle birlikte taşınıyor, `isPinned`).
+- **Vercel'e deploy edildi.** `.vercelignore` şart — ilk deneme yerel
+  `node_modules` (471MB) + `.next` (308MB) yüklediği için 100MB sınırına
+  takılmıştı.
+
+---
+
+## 5. SIRADAKİ İŞ (yapılmadı)
+
+1. **Not başına özelleştirme.** "Düzenle / sil / galaksiye taşı" var; nota
+   *özel renk ve şekil* seçimi yok. `note.style.color` / `style.shape` alanları
+   duruyor, editöre bir seçici eklenecek. (Not: yıldız rengi artık **yaştan**
+   türüyor, o yüzden özel renk gövde/kart aksanını etkiler, yıldızı değil —
+   tasarım kararı olarak netleştirilmeli.)
+2. **Uzak zoom'da galaksi etiketleri üst üste biniyor.** Etiket artık sabit
+   ekran boyutunda olduğu için çok uzakta adlar çakışıyor. Galaksinin ekran
+   yarıçapı ada yetmiyorsa etiketi gizle (`drawGalaxyLabel` başında bir eşik).
+3. **Işıma/bağlantı ayarı şu an pano geneli**, galaksi başına değil. Kullanıcı
+   "galaksilerin ışığı" demişti; galaksi başına istenirse `Galaxy` tipine alan
+   eklenip `RenderOptions` yerine düğüm bazında okunmalı.
+4. **Kare süresi son ölçümü yapılamadı** — Chrome arka plandaki sekmede
+   `requestAnimationFrame`'i askıya alıyor. Pencere önde iken tekrar ölç
+   (bkz. §1 sonundaki uyarı).
+5. `apps/mobile` typecheck'i bağımlılıkları kurulu olmadığı için kırık
    (önceden beri). `npm run typecheck` bu yüzden kırmızı; web/core/canvas temiz.
 
 ---
 
-## 5. Doğrulama
+## 6. Doğrulama
 
 ```bash
 npx tsc --noEmit -p packages/core/tsconfig.json     # temiz
