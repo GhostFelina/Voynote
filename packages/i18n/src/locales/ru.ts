@@ -331,6 +331,14 @@ const ru: Messages = {
     starDensity: 'Плотность звёзд',
     lensing: 'Линзирование',
     reset: 'Сбросить',
+    stars: 'Звёзды',
+    axons: 'Лучи между галактиками',
+    ownColour: 'Свой цвет',
+    centre: 'Центр',
+    swallowed: 'Поглощённые',
+    restore: 'Восстановить',
+    zoomTo: 'Приблизить',
+    emptyTrash: 'Очистить',
   },
 
   search: {

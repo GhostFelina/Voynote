@@ -322,6 +322,14 @@ const ja: Messages = {
     starDensity: '星の密度',
     lensing: '重力レンズ',
     reset: 'リセット',
+    stars: '星',
+    axons: '銀河間のビーム',
+    ownColour: '元の色',
+    centre: '中心',
+    swallowed: 'のみ込まれた',
+    restore: '復元',
+    zoomTo: 'ズーム',
+    emptyTrash: '完全に削除',
   },
 
   search: {

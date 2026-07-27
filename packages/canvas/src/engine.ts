@@ -66,6 +66,8 @@ export interface EngineCallbacks {
   onGalaxyMove?: (galaxyId: string, x: number, y: number) => void;
   /** Notes were dropped into Gargantua and should be destroyed. */
   onNotesDestroyed?: (ids: string[]) => void;
+  /** A galaxy was dropped into Gargantua, along with everything in it. */
+  onGalaxyDestroyed?: (galaxyId: string) => void;
   /** A star was clicked; the UI opens a card for exactly this one. */
   onNodeActivate?: (id: string | null) => void;
 }
@@ -151,6 +153,20 @@ export class CanvasEngine {
 
   /** Timestamp of the last ambient (clock-driven) frame. See `frame`. */
   private lastAmbientFrame = 0;
+
+  /**
+   * Camera velocity while a drag is pushed against the edge of the canvas.
+   *
+   * Without this, dragging is limited to what is already on screen — and the
+   * one place you most need to drag *to*, the wastebasket, deliberately sits
+   * outside the board. You could see the star or the hole but never both, so
+   * the gesture existed and was impossible to perform. Pushing at the edge now
+   * scrolls the world under the pointer, which is how every canvas app has
+   * solved this.
+   */
+  private edgePan: Point | null = null;
+  /** Last pointer position, kept so edge panning can re-drag between moves. */
+  private edgePanPointer: Point = { x: 0, y: 0 };
 
   private options: EngineOptions = {};
   private callbacks: EngineCallbacks = {};
@@ -247,6 +263,9 @@ export class CanvasEngine {
     const viewportMoving = this.viewport.step(delta);
     if (viewportMoving) this.dirty = true;
 
+    const edgePanning = this.stepEdgePan(delta);
+    if (edgePanning) this.dirty = true;
+
     // Report the viewport whenever it differs from what was last reported,
     // rather than only while it is animating. A programmatic `fit` changes it
     // instantly and outside the animation path, which left the toolbar's zoom
@@ -338,7 +357,7 @@ export class CanvasEngine {
     // Only keep the loop alive if something genuinely wants the next frame.
     // When nothing does, this returns false, no frame is scheduled, and CPU
     // use goes to zero until the next input.
-    if (viewportMoving || physicsRunning || this.dirty || animating) this.schedule();
+    if (viewportMoving || physicsRunning || edgePanning || this.dirty || animating) this.schedule();
   };
 
   /* ---------------------------------------------------------------- */
@@ -928,6 +947,7 @@ export class CanvasEngine {
         break;
 
       case 'dragging': {
+        this.updateEdgePan(screen);
         const world = this.viewport.toWorld(screen.x, screen.y);
 
         if (this.gargantuaDrag) {
@@ -940,6 +960,12 @@ export class CanvasEngine {
 
         // Moving a whole galaxy, rather than the notes inside one.
         if (this.galaxyDrag) {
+          // A galaxy can be thrown away the same way a note can. Arming here as
+          // well as in the note branch is what makes the wastebasket a place
+          // rather than a special case for one kind of object.
+          const armed = this.overGargantua(world);
+          if (armed !== this.trashArmed) this.trashArmed = armed;
+
           const dragged = this.galaxyDrag;
           const index = this.galaxies.findIndex((galaxy) => galaxy.id === dragged.id);
           if (index >= 0) {
@@ -1014,6 +1040,8 @@ export class CanvasEngine {
   }
 
   onPointerUp(screen: Point): void {
+    this.edgePan = null;
+
     /*
      * A click on a star, as opposed to a drag of one.
      *
@@ -1057,6 +1085,19 @@ export class CanvasEngine {
     // A galaxy was moved as a whole. Its members moved with it, so both the
     // galaxy centre and every member position have to be persisted.
     if (this.mode === 'dragging' && this.galaxyDrag) {
+      const dropped = this.viewport.toWorld(screen.x, screen.y);
+
+      if (this.overGargantua(dropped)) {
+        const doomed = this.galaxyDrag.id;
+        this.galaxyDrag = null;
+        this.trashArmed = false;
+        this.mode = 'idle';
+        this.interacting = false;
+        this.callbacks.onGalaxyDestroyed?.(doomed);
+        this.invalidate();
+        return;
+      }
+
       const moved = this.galaxies.find((galaxy) => galaxy.id === this.galaxyDrag!.id);
       if (moved) {
         this.callbacks.onGalaxyMove?.(moved.id, moved.x, moved.y);
@@ -1158,6 +1199,29 @@ export class CanvasEngine {
     this.invalidate();
   }
 
+  /**
+   * Resolve a right click to whatever is under it.
+   *
+   * Most specific first: a star, then the galaxy whose disc contains the point,
+   * then the canvas. A menu that offered galaxy actions because the pointer
+   * happened to be inside a disc while sitting on a note would be worse than no
+   * menu at all.
+   */
+  onContextMenu(screen: Point): void {
+    const target = this.hitTest(screen);
+    if (target.type === 'node') {
+      this.callbacks.onContextMenu?.(target, screen);
+      return;
+    }
+
+    const world = this.viewport.toWorld(screen.x, screen.y);
+    const galaxy = galaxyAt(world, this.galaxies);
+    this.callbacks.onContextMenu?.(
+      galaxy ? { type: 'galaxy', id: galaxy.id } : { type: 'canvas' },
+      screen,
+    );
+  }
+
   onDoubleClick(screen: Point): void {
     const target = this.hitTest(screen);
     if (target.type === 'node') {
@@ -1252,6 +1316,55 @@ export class CanvasEngine {
     }
     this.callbacks.onViewportChange?.(this.viewport.toJSON());
     this.invalidate();
+  }
+
+  /**
+   * How hard the camera should scroll, given where the pointer is.
+   *
+   * A band inside each edge, with the speed ramping from nothing at the inner
+   * lip to full at the very edge. A hard on/off would make the board lurch the
+   * instant you crossed a line; the ramp lets you creep.
+   */
+  private updateEdgePan(screen: Point): void {
+    const BAND = 64;
+    const MAX = 900; // world units per second at the very edge
+
+    const { width, height } = this.viewport;
+    if (width === 0 || height === 0) {
+      this.edgePan = null;
+      return;
+    }
+
+    let dx = 0;
+    let dy = 0;
+
+    if (screen.x < BAND) dx = -(1 - screen.x / BAND);
+    else if (screen.x > width - BAND) dx = 1 - (width - screen.x) / BAND;
+
+    if (screen.y < BAND) dy = -(1 - screen.y / BAND);
+    else if (screen.y > height - BAND) dy = 1 - (height - screen.y) / BAND;
+
+    this.edgePanPointer = screen;
+    this.edgePan =
+      dx === 0 && dy === 0
+        ? null
+        : { x: Math.max(-1, Math.min(1, dx)) * MAX, y: Math.max(-1, Math.min(1, dy)) * MAX };
+  }
+
+  /** Advance the edge scroll and re-apply the drag at the new camera position. */
+  private stepEdgePan(delta: number): boolean {
+    const pan = this.edgePan;
+    if (!pan || this.mode !== 'dragging') return false;
+
+    this.viewport.x += (pan.x * delta) / this.viewport.zoom;
+    this.viewport.y += (pan.y * delta) / this.viewport.zoom;
+
+    // The pointer has not moved, but the world under it has — so whatever is
+    // being dragged has to be re-placed against the new camera.
+    if (this.galaxyDrag || this.gargantuaDrag) this.onPointerMove(this.edgePanPointer);
+    else this.dragSelection(this.edgePanPointer);
+
+    return true;
   }
 
   private dragSelection(screen: Point): void {

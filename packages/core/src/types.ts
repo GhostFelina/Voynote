@@ -153,6 +153,7 @@ export interface Graph {
 
 export type HitTarget =
   | { type: 'node'; id: string }
+  | { type: 'galaxy'; id: string }
   | { type: 'edge'; id: string }
   | { type: 'handle'; id: string; anchor: 'n' | 'e' | 's' | 'w' }
   | { type: 'resize'; id: string; corner: 'nw' | 'ne' | 'se' | 'sw' }

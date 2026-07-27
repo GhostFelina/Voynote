@@ -319,6 +319,14 @@ const es: Messages = {
     starDensity: 'Densidad estelar',
     lensing: 'Lente gravitacional',
     reset: 'Restablecer',
+    stars: 'Estrellas',
+    axons: 'Haces intergalácticos',
+    ownColour: 'Color propio',
+    centre: 'Centro',
+    swallowed: 'Engullidas',
+    restore: 'Restaurar',
+    zoomTo: 'Acercar',
+    emptyTrash: 'Vaciar',
   },
 
   search: {

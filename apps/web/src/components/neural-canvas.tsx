@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { CanvasEngine, type EngineOptions } from '@voynote/canvas';
-import type { Edge, Galaxy, Note, Point } from '@voynote/core';
+import type { Edge, Galaxy, HitTarget, Note, Point } from '@voynote/core';
 
 import { useTheme } from './theme-provider';
 
@@ -44,6 +44,10 @@ export interface NeuralCanvasProps {
   onNodeActivate?: (id: string | null) => void;
   /** Notes were dropped into Gargantua. */
   onNotesDestroyed?: (ids: string[]) => void;
+  /** A galaxy was dropped into Gargantua. */
+  onGalaxyDestroyed?: (galaxyId: string) => void;
+  /** Right click, resolved to whatever sits under the pointer. */
+  onContextMenu?: (target: HitTarget, screen: Point) => void;
   /** Receives the engine so a parent toolbar can drive zoom/fit. */
   engineRef?: (engine: CanvasEngine | null) => void;
 }
@@ -67,6 +71,8 @@ export function NeuralCanvas({
   onHoverChange,
   onNodeActivate,
   onNotesDestroyed,
+  onGalaxyDestroyed,
+  onContextMenu,
   engineRef,
 }: NeuralCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -88,6 +94,8 @@ export function NeuralCanvas({
     onHoverChange,
     onNodeActivate,
     onNotesDestroyed,
+    onGalaxyDestroyed,
+    onContextMenu,
   });
   handlers.current = {
     onSelectionChange,
@@ -102,6 +110,8 @@ export function NeuralCanvas({
     onHoverChange,
     onNodeActivate,
     onNotesDestroyed,
+    onGalaxyDestroyed,
+    onContextMenu,
   };
 
   /* ---------------------------------------------------------------- */
@@ -133,6 +143,8 @@ export function NeuralCanvas({
         onHoverChange: (id) => handlers.current.onHoverChange?.(id),
         onNodeActivate: (id) => handlers.current.onNodeActivate?.(id),
         onNotesDestroyed: (ids) => handlers.current.onNotesDestroyed?.(ids),
+        onGalaxyDestroyed: (id) => handlers.current.onGalaxyDestroyed?.(id),
+        onContextMenu: (target, screen) => handlers.current.onContextMenu?.(target, screen),
       },
     );
 
@@ -244,6 +256,16 @@ export function NeuralCanvas({
     [toLocal],
   );
 
+  const handleContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLCanvasElement>) => {
+      // Suppress the browser menu: on a canvas it offers nothing but "save
+      // image as", and it would cover ours.
+      event.preventDefault();
+      engine.current?.onContextMenu(toLocal(event));
+    },
+    [toLocal],
+  );
+
   const handleDoubleClick = useCallback(
     (event: React.MouseEvent<HTMLCanvasElement>) => {
       engine.current?.onDoubleClick(toLocal(event));
@@ -337,6 +359,7 @@ export function NeuralCanvas({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onDoubleClick={handleDoubleClick}
+      onContextMenu={handleContextMenu}
       onKeyDown={handleKeyDown}
       style={{ touchAction: 'none', cursor: 'grab' }}
     />

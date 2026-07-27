@@ -324,6 +324,14 @@ const de: Messages = {
     starDensity: 'Sterndichte',
     lensing: 'Linseneffekt',
     reset: 'Zurücksetzen',
+    stars: 'Sterne',
+    axons: 'Strahlen zwischen Galaxien',
+    ownColour: 'Eigene Farbe',
+    centre: 'Zentrum',
+    swallowed: 'Verschluckt',
+    restore: 'Wiederherstellen',
+    zoomTo: 'Heranzoomen',
+    emptyTrash: 'Endgültig löschen',
   },
 
   search: {

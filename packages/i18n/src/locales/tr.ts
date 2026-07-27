@@ -324,6 +324,14 @@ const tr: Messages = {
     starDensity: 'Yıldız yoğunluğu',
     lensing: 'Mercek etkisi',
     reset: 'Sıfırla',
+    stars: 'Yıldızlar',
+    axons: 'Galaksiler arası ışınlar',
+    ownColour: 'Kendi rengi',
+    centre: 'Merkez',
+    swallowed: 'Yutulanlar',
+    restore: 'Geri getir',
+    zoomTo: 'Yakınlaş',
+    emptyTrash: 'Kalıcı sil',
   },
 
   search: {

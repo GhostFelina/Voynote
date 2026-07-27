@@ -324,6 +324,14 @@ const en = {
     starDensity: 'Star density',
     lensing: 'Lensing',
     reset: 'Reset',
+    stars: 'Stars',
+    axons: 'Inter-galaxy beams',
+    ownColour: 'Own colour',
+    centre: 'Centre',
+    swallowed: 'Swallowed',
+    restore: 'Restore',
+    zoomTo: 'Zoom to',
+    emptyTrash: 'Empty',
   },
 
   search: {

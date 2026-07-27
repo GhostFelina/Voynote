@@ -321,6 +321,14 @@ const ko: Messages = {
     starDensity: '별 밀도',
     lensing: '중력 렌즈',
     reset: '초기화',
+    stars: '별',
+    axons: '은하 간 광선',
+    ownColour: '고유 색상',
+    centre: '중심',
+    swallowed: '삼켜진 항목',
+    restore: '복원',
+    zoomTo: '확대',
+    emptyTrash: '비우기',
   },
 
   search: {

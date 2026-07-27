@@ -11,11 +11,17 @@ import {
   suggestGalaxyPosition,
   uuid,
 } from '@voynote/core';
-import type { Edge, Galaxy, Note, Point } from '@voynote/core';
+import type { Edge, Galaxy, HitTarget, Note, Point } from '@voynote/core';
 
 import { buildDemoBoard } from '~/lib/demo-data';
 
-import { CanvasControls, type CanvasControlStrings, type FieldSettings } from './canvas-controls';
+import {
+  CanvasControls,
+  DEFAULT_FIELD,
+  type CanvasControlStrings,
+  type FieldSettings,
+} from './canvas-controls';
+import { ContextMenu, type MenuItem } from './context-menu';
 import { GargantuaLayerView } from './gargantua-layer';
 import { NeuralCanvas } from './neural-canvas';
 import { NotePanel, type NotePanelStrings } from './note-panel';
@@ -57,12 +63,17 @@ export interface WorkspaceStrings extends NotePanelStrings, CanvasControlStrings
   fit: string;
   galaxyView: string;
   trashHint: string;
+  zoomTo: string;
+  openNote: string;
+  delete: string;
   /** Carries `{visible}` and `{total}`. */
   drawnTemplate: string;
 }
 
 export function Workspace({ strings, locale }: { strings: WorkspaceStrings; locale: string }) {
   const engine = useRef<CanvasEngine | null>(null);
+  /** The canvas's box on the page, so menu coordinates can leave the canvas. */
+  const canvasHost = useRef<HTMLDivElement | null>(null);
 
   const initial = useMemo(() => buildDemoBoard(), []);
   const [notes, setNotes] = useState<Note[]>(initial.notes);
@@ -74,10 +85,11 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   const [hoveredNoteId, setHoveredNoteId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number; target: HitTarget } | null>(null);
 
   // How loud the field is drawn. Kept in state so the sliders re-render only
   // the options object, not the board.
-  const [field, setField] = useState<FieldSettings>({ glowStrength: 1, linkStrength: 1 });
+  const [field, setField] = useState<FieldSettings>(DEFAULT_FIELD);
   const [gargantua, setGargantua] = useState<GargantuaSettings>(DEFAULT_GARGANTUA);
 
   const options = useMemo(
@@ -89,8 +101,17 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
       neuralActivity: true,
       glowStrength: field.glowStrength,
       linkStrength: field.linkStrength,
+      linkColor: field.linkColor,
+      axonStrength: field.axonStrength,
+      skyDensity: field.skyDensity,
     }),
-    [field.glowStrength, field.linkStrength],
+    [
+      field.glowStrength,
+      field.linkStrength,
+      field.linkColor,
+      field.axonStrength,
+      field.skyDensity,
+    ],
   );
 
   /* ---------------------------------------------------------------- */
@@ -328,6 +349,30 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
     );
   }, []);
 
+  /** Pull a note back out of the hole. */
+  const restoreNote = useCallback((id: string) => {
+    setNotes((current) =>
+      current.map((note) => (note.id === id ? { ...note, deletedAt: null } : note)),
+    );
+    setEdges((current) =>
+      current.map((edge) =>
+        edge.sourceId === id || edge.targetId === id ? { ...edge, deletedAt: null } : edge,
+      ),
+    );
+  }, []);
+
+  /**
+   * Drop the swallowed notes for good.
+   *
+   * The only irreversible action in the product, which is why it lives behind
+   * an explicit control in one place rather than being something a drag can do
+   * by accident.
+   */
+  const emptyTrash = useCallback(() => {
+    setNotes((current) => current.filter((note) => !note.deletedAt));
+    setEdges((current) => current.filter((edge) => !edge.deletedAt));
+  }, []);
+
   const updateGalaxy = useCallback((id: string, patch: Partial<Galaxy>) => {
     setGalaxies((current) =>
       current.map((galaxy) =>
@@ -470,6 +515,63 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
     }
   }, []);
 
+  /**
+   * What the right-click menu offers, given what was clicked.
+   *
+   * Built per open rather than kept in state: the actions depend on the target,
+   * and a stale list is worse than a rebuilt one that costs nothing.
+   */
+  const menuItems = useMemo((): MenuItem[] => {
+    if (!menu) return [];
+
+    if (menu.target.type === 'node') {
+      const id = menu.target.id;
+      return [
+        { id: 'open', label: strings.openNote, onSelect: () => selectNote(id) },
+        {
+          id: 'move',
+          label: strings.moveToGalaxy,
+          onSelect: () => {
+            setSelectedNoteId(id);
+            setPanelOpen(true);
+          },
+        },
+        // `deleteNote` is the *confirmation* string ("Delete this note?") and
+        // reads as a question in a menu. A menu item is an imperative.
+        { id: 'delete', label: strings.delete, danger: true, onSelect: () => deleteNote(id) },
+      ];
+    }
+
+    if (menu.target.type === 'galaxy') {
+      const id = menu.target.id;
+      return [
+        { id: 'open', label: strings.notes, onSelect: () => selectGalaxy(id) },
+        {
+          id: 'zoom',
+          label: strings.zoomTo,
+          onSelect: () => engine.current?.zoomToGalaxy(id, true),
+        },
+        { id: 'note', label: strings.newNote, onSelect: () => createNote(id) },
+        {
+          id: 'delete',
+          label: strings.deleteGalaxy,
+          danger: true,
+          onSelect: () => deleteGalaxy(id),
+        },
+      ];
+    }
+
+    return [
+      { id: 'note', label: strings.newNote, onSelect: () => createNote(null) },
+      { id: 'galaxy', label: strings.newGalaxy, onSelect: createGalaxy },
+      {
+        id: 'fit',
+        label: strings.galaxyView,
+        onSelect: () => engine.current?.fitToGalaxies(true),
+      },
+    ];
+  }, [menu, strings, selectNote, selectGalaxy, createNote, createGalaxy, deleteNote, deleteGalaxy]);
+
   const liveNotes = useMemo(() => notes.filter((note) => !note.deletedAt), [notes]);
   const liveGalaxies = useMemo(
     () => galaxies.filter((galaxy) => !galaxy.deletedAt),
@@ -481,7 +583,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
       {/* ------------------------------------------------------------ */}
       {/* Canvas — three quarters                                       */}
       {/* ------------------------------------------------------------ */}
-      <div className="relative min-w-0 flex-1">
+      <div className="relative min-w-0 flex-1" ref={canvasHost}>
         <NeuralCanvas
           notes={liveNotes}
           edges={edges}
@@ -499,6 +601,15 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           onNodeActivate={handleNodeActivate}
           onHoverChange={handleHoverFromCanvas}
           onNotesDestroyed={destroyNotes}
+          onGalaxyDestroyed={deleteGalaxy}
+          onContextMenu={(target, screen) => {
+            const rect = canvasHost.current?.getBoundingClientRect();
+            setMenu({
+              x: (rect?.left ?? 0) + screen.x,
+              y: (rect?.top ?? 0) + screen.y,
+              target,
+            });
+          }}
           onCanvasDoubleClick={handleCanvasDoubleClick}
           onGalaxyChange={handleGalaxyChange}
           onGalaxyMove={handleGalaxyMove}
@@ -515,8 +626,10 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           onFieldChange={(patch) => setField((current) => ({ ...current, ...patch }))}
           gargantua={gargantua}
           onGargantuaChange={(patch) => setGargantua((current) => ({ ...current, ...patch }))}
+          galaxies={liveGalaxies}
+          onUpdateGalaxy={updateGalaxy}
           onReset={() => {
-            setField({ glowStrength: 1, linkStrength: 1 });
+            setField(DEFAULT_FIELD);
             setGargantua(DEFAULT_GARGANTUA);
             engine.current?.resetGargantuaPosition();
           }}
@@ -585,8 +698,14 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           onStyleNote={styleNote}
           onUpdateGalaxy={updateGalaxy}
           onDeleteGalaxy={deleteGalaxy}
+          onRestoreNote={restoreNote}
+          onEmptyTrash={emptyTrash}
         />
       </div>
+
+      {menu ? (
+        <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />
+      ) : null}
 
       {/* Scrim behind the sliding panel on small screens. */}
       {panelOpen ? (

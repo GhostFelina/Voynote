@@ -321,6 +321,14 @@ const it: Messages = {
     starDensity: 'Densità stellare',
     lensing: 'Lente gravitazionale',
     reset: 'Reimposta',
+    stars: 'Stelle',
+    axons: 'Fasci intergalattici',
+    ownColour: 'Colore proprio',
+    centre: 'Centro',
+    swallowed: 'Inghiottite',
+    restore: 'Ripristina',
+    zoomTo: 'Zoom',
+    emptyTrash: 'Svuota',
   },
 
   search: {

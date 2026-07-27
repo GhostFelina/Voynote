@@ -40,12 +40,11 @@ export const GALAXY_CORES = ['blackhole', 'sun', 'pulsar', 'binary'] as const;
 export type GalaxyCore = (typeof GALAXY_CORES)[number];
 
 /**
- * Which core a galaxy has.
+ * The core a galaxy gets when nobody has chosen one.
  *
- * Derived from the id rather than stored, so it is stable forever, identical on
- * every device, and costs no schema change. Hashing the id (rather than
- * cycling an index) means inserting or deleting a galaxy never reshuffles what
- * its neighbours look like.
+ * Hashed from the id rather than cycled from an index, so it is stable forever,
+ * identical on every device, and inserting or deleting a galaxy never
+ * reshuffles what its neighbours look like.
  */
 export function galaxyCoreFor(galaxyId: string): GalaxyCore {
   let hash = 2166136261;
@@ -88,6 +87,14 @@ export interface Galaxy {
    */
   isPinned?: boolean;
   /**
+   * What sits at the centre.
+   *
+   * Optional: unset means "whatever the id hashes to", which is what gives an
+   * untouched board its variety without anyone having to choose nine times.
+   * Setting it is a deliberate act and is persisted.
+   */
+  core?: GalaxyCore;
+  /**
    * How brightly this region's neurons burn, as a multiplier. 1 is normal.
    *
    * Per galaxy rather than per board, because the reason to turn one down is
@@ -99,6 +106,16 @@ export interface Galaxy {
   updatedAt: string;
   deletedAt: string | null;
   rev: number;
+}
+
+/**
+ * The core this galaxy actually has.
+ *
+ * One place to ask, so the renderer, the panel and the picker can never
+ * disagree about which body is drawn at a centre.
+ */
+export function coreOf(galaxy: Pick<Galaxy, 'id' | 'core'>): GalaxyCore {
+  return galaxy.core ?? galaxyCoreFor(galaxy.id);
 }
 
 /* ------------------------------------------------------------------ */

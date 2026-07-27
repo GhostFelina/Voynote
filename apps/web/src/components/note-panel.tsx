@@ -50,6 +50,9 @@ export interface NotePanelStrings {
   colour: string;
   brightness: string;
   glow: string;
+  swallowed: string;
+  restore: string;
+  emptyTrash: string;
   style: string;
   core: string;
   coreBlackhole: string;
@@ -87,6 +90,8 @@ export interface NotePanelProps {
   onStyleNote: (noteId: string, patch: { color?: string; intensity?: number }) => void;
   onUpdateGalaxy: (id: string, patch: Partial<Galaxy>) => void;
   onDeleteGalaxy: (id: string) => void;
+  onRestoreNote: (id: string) => void;
+  onEmptyTrash: () => void;
 }
 
 function fill(template: string, vars: Record<string, string | number>): string {
@@ -114,16 +119,30 @@ export function NotePanel({
   onStyleNote,
   onUpdateGalaxy,
   onDeleteGalaxy,
+  onRestoreNote,
+  onEmptyTrash,
 }: NotePanelProps) {
+  const [showTrash, setShowTrash] = useState(false);
+
   const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? null;
   const selectedGalaxy = galaxies.find((galaxy) => galaxy.id === selectedGalaxyId) ?? null;
+  const swallowed = notes.filter((note) => note.deletedAt);
 
   return (
     <aside
       className="flex h-full min-h-0 w-full flex-col border-l border-line bg-base"
       aria-label={strings.notes}
     >
-      {selectedNote ? (
+      {showTrash ? (
+        <SwallowedList
+          strings={strings}
+          locale={locale}
+          notes={swallowed}
+          onBack={() => setShowTrash(false)}
+          onRestore={onRestoreNote}
+          onEmpty={onEmptyTrash}
+        />
+      ) : selectedNote ? (
         <NoteEditor
           key={selectedNote.id}
           strings={strings}
@@ -162,6 +181,8 @@ export function NotePanel({
           onSelectNote={onSelectNote}
           onCreateGalaxy={onCreateGalaxy}
           onCreateNote={() => onCreateNote(null)}
+          swallowedCount={swallowed.length}
+          onOpenTrash={() => setShowTrash(true)}
         />
       )}
     </aside>
@@ -304,6 +325,8 @@ function GalaxyList({
   onSelectNote,
   onCreateGalaxy,
   onCreateNote,
+  swallowedCount,
+  onOpenTrash,
 }: {
   strings: NotePanelStrings;
   locale: string;
@@ -315,6 +338,8 @@ function GalaxyList({
   onSelectNote: (id: string) => void;
   onCreateGalaxy: () => void;
   onCreateNote: () => void;
+  swallowedCount: number;
+  onOpenTrash: () => void;
 }) {
   const [query, setQuery] = useState('');
   const formatDate = useDateFormatter(locale);
@@ -421,6 +446,27 @@ function GalaxyList({
             ))
         )}
       </div>
+
+      {swallowedCount > 0 ? (
+        <button
+          type="button"
+          onClick={onOpenTrash}
+          className="mx-2 mb-1 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-raised"
+        >
+          {/* A ring with a dark centre: the hole itself, at list scale. */}
+          <span
+            className="grid h-5 w-5 shrink-0 place-items-center rounded-full"
+            style={{ background: '#FF573322', border: '1px solid #FF573355' }}
+            aria-hidden="true"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-void shadow-[0_0_0_1px_#FF5733]" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink-soft">
+            {strings.swallowed}
+          </span>
+          <span className="shrink-0 text-[12px] tabular-nums text-ink-dim">{swallowedCount}</span>
+        </button>
+      ) : null}
 
       <div className="grid gap-1.5 border-t border-line p-2">
         <PanelButton onClick={onCreateNote} label={strings.newNote} />
@@ -627,6 +673,85 @@ function NoteRow({
         </span>
       </span>
     </button>
+  );
+}
+
+/**
+ * What the hole has swallowed.
+ *
+ * Deletion here is soft — the database keeps a 30-day restore window and the
+ * client deletes the same way the server does — so "gone" has to be a place you
+ * can go and look at, not a claim the interface makes and cannot back up.
+ * Dragging a note into Gargantua is a satisfying gesture precisely *because*
+ * this list exists: the drama is free when it is reversible.
+ */
+function SwallowedList({
+  strings,
+  locale,
+  notes,
+  onBack,
+  onRestore,
+  onEmpty,
+}: {
+  strings: NotePanelStrings;
+  locale: string;
+  notes: Note[];
+  onBack: () => void;
+  onRestore: (id: string) => void;
+  onEmpty: () => void;
+}) {
+  const formatDate = useDateFormatter(locale);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <PanelHeader onBack={onBack} backLabel={strings.back}>
+        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          {strings.swallowed}
+        </h2>
+        <span className="text-[12px] tabular-nums text-ink-dim">{notes.length}</span>
+      </PanelHeader>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {notes.length === 0 ? (
+          <p className="px-3 py-8 text-center text-[13px] text-ink-dim">—</p>
+        ) : (
+          notes.map((note) => (
+            <div
+              key={note.id}
+              className="flex items-start gap-2 rounded-lg px-2.5 py-2 transition-colors hover:bg-raised"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13.5px] text-ink-soft">
+                  {note.title || strings.untitled}
+                </span>
+                <span className="mt-0.5 block text-[12px] text-ink-dim">
+                  {note.deletedAt ? formatDate(note.deletedAt) : ''}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onRestore(note.id)}
+                className="shrink-0 rounded-lg px-2 py-1 text-[12px] text-neuron-violet transition-colors hover:bg-neuron-violet/15"
+              >
+                {strings.restore}
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      {notes.length > 0 ? (
+        <div className="border-t border-line p-2">
+          <button
+            type="button"
+            onClick={onEmpty}
+            className="w-full rounded-lg py-2 text-[13px] font-medium text-danger transition-colors hover:bg-danger/10"
+          >
+            {strings.emptyTrash}
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

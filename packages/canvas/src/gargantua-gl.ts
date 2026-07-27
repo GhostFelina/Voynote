@@ -396,7 +396,16 @@ void main() {
   // dozens of radial streaks — instead of an organic edge.
   vec2  dirN   = d / max(rPix, 1e-3);
   float wobble = valueNoise(dirN * 2.1 + vec2(uTime * 0.05, -uTime * 0.04)) - 0.5;
-  float rEff   = length(vec2(d.x, d.y * 1.30));
+  // VOYNOTE: isotropic, where BlackHolock squashed this vertically by 1.30.
+  //
+  // That squash existed so the effect could dissolve into a real desktop with a
+  // silhouette that did not read as a stamped circle. Here there is nothing
+  // behind the hole but black, so it buys nothing — and it costs a great deal:
+  // vertical distance counted 1.3x against the falloff, so as inclination rose
+  // and the disc's lensed arc climbed higher above the shadow, the top of the
+  // arc faded out before it could be drawn. Raising the tilt made the hole
+  // *lose* its top, which is the opposite of what the control is for.
+  float rEff   = rPix;
   float infl   = influence * (1.0 + wobble * 0.22);
 
   if (rPix > influence * 1.12 && uBlackout < 0.001) { fragColor = vec4(0.0); return; }
@@ -546,7 +555,14 @@ void main() {
   // the effect dissolves into the real desktop with no visible boundary. The
   // falloff runs over the squashed, noise-warped radius, which is what makes
   // the outer edge organic instead of circular.
-  float lensStrength = 1.0 - smoothstep(infl * 0.42, infl, rEff);
+  // VOYNOTE: the fade begins well outside the disc rather than through it.
+  //
+  // The disc reaches roughly 5*rs in screen pixels, and the original ramp
+  // started at 0.42*infl = 3.4*rs — i.e. it began dimming the disc a third of
+  // the way in, which was invisible at a shallow tilt and obvious at a steep
+  // one. Starting at 0.74*infl clears the disc entirely and still leaves a soft
+  // edge before the hard cut at influence * 1.12.
+  float lensStrength = 1.0 - smoothstep(infl * 0.74, infl, rEff);
 
   // Two radial zones, both measured on the squashed elliptical radius:
   //   holeZone  1 right around the hole, 0 past ~4·rs — where the hole scene
@@ -667,10 +683,20 @@ void main() {
     // transparent and the untouched desktop — icons, windows — shows through.
     alpha = max(max(captured, discLum), max(holeZone, lensHalo));
   } else {
-    // Without a capture the hole carries a porthole of deep space with it from
-    // the first frame, so the lensed starfield is obvious immediately.
-    float porthole = mix(0.62, 1.0, smoothstep(0.02, 0.7, uGrowth));
-    alpha = max(max(captured, discLum), porthole * lensStrength);
+    // VOYNOTE: no porthole.
+    //
+    // BlackHolock paints the influence region 62% opaque even where nothing is
+    // drawn, because there the hole carries its own patch of deep space and
+    // that opacity is what lets the starfield read against the desktop. Here
+    // the board already *has* a sky, drawn everywhere and independent of this
+    // object — so the porthole stopped being a window and became a smoked-glass
+    // disc laid over the stars, visible as a dark halo the width of the whole
+    // influence radius.
+    //
+    // The layer is now transparent except where the hole genuinely does
+    // something: captured is the shadow, which must stay opaque so it occludes
+    // the stars behind it, and discLum is the light the disc emits.
+    alpha = max(captured, discLum);
   }
 
   color = mix(color, vec3(0.0), uBlackout);
@@ -718,7 +744,16 @@ export interface GargantuaSettings {
    * is symmetric and film-accurate; at 1 it is physically complete.
    */
   doppler: number;
-  /** Density of the lensed background star field. */
+  /**
+   * Density of the star field the *shader* paints behind the hole.
+   *
+   * Zero by default, and that is a change from BlackHolock. There, the hole is
+   * the whole scene and its own sky is the only sky. Here the board has a sky
+   * of its own — see `drawStarfield` — and painting a second one inside the
+   * hole's bounding box produced a bright rectangle of stars around one object
+   * and empty black everywhere else. One sky, drawn everywhere, independent of
+   * the hole.
+   */
   starDensity: number;
   /** Accent tint, as a hex colour. Reaches only the cooler outer material. */
   accent: string;
@@ -731,7 +766,7 @@ export const DEFAULT_GARGANTUA: GargantuaSettings = {
   discSpeed: 3.1,
   inclination: 8,
   doppler: 0.48,
-  starDensity: 1.05,
+  starDensity: 0,
   accent: '#FF5733',
   intensity: 0.85,
 };

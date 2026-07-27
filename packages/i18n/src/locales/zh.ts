@@ -319,6 +319,14 @@ const zh: Messages = {
     starDensity: '星密度',
     lensing: '引力透镜',
     reset: '重置',
+    stars: '恒星',
+    axons: '星系间光束',
+    ownColour: '自身颜色',
+    centre: '中心',
+    swallowed: '已吞噬',
+    restore: '恢复',
+    zoomTo: '缩放至',
+    emptyTrash: '清空',
   },
 
   search: {

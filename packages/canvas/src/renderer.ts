@@ -20,7 +20,7 @@
  *     one notch. Nobody can read text that is moving, and the frame budget is
  *     better spent staying at 60 fps.
  */
-import { CANVAS, anchorPoint, bezierPoint, edgeCurve, galaxyCoreFor } from '@voynote/core';
+import { CANVAS, anchorPoint, bezierPoint, coreOf, edgeCurve } from '@voynote/core';
 import type { Galaxy, GalaxyCore, Graph, GraphEdge, GraphNode, Point } from '@voynote/core';
 
 import { GlowCache, StarCache, parseColor, rgba } from './glow';
@@ -65,6 +65,33 @@ export interface RenderOptions {
   linkStrength: number;
   /** Multiplier on every neuron's halo, so the field can be dimmed or blown out. */
   glowStrength: number;
+  /**
+   * Density of the deep-sky background, 0–2. At 0 the board is empty black.
+   *
+   * Independent of everything else on purpose. The star field used to exist
+   * only inside Gargantua's shader, which meant the sky was a bright patch
+   * around one object and nothing anywhere else — the board read as a hole
+   * cut in space rather than as space. A backdrop has to be everywhere or it
+   * is not a backdrop.
+   */
+  skyDensity: number;
+  /**
+   * One colour for every connection, or `null` to keep each edge's own.
+   *
+   * Per-edge colour is inherited from whichever note the link started at, which
+   * makes the board a tangle of nine hues at reading distance. Being able to
+   * force the whole web to a single colour — white in particular — turns the
+   * synapses back into structure instead of decoration.
+   */
+  linkColor: string | null;
+  /**
+   * How loudly the beams between galaxies are drawn, 0–1. At 0 they are off.
+   *
+   * Separate from `linkStrength` because they answer different questions: a
+   * synapse says two notes are related, an axon says two *regions* are. Some
+   * boards want the second and not the first.
+   */
+  axonStrength: number;
   /**
    * Gargantua is being painted by the WebGL layer, so the 2D fallback should
    * stand down. Two of them drawn at once is a bright mess.
@@ -118,6 +145,9 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
   neuralActivity: true,
   linkStrength: 1,
   glowStrength: 1,
+  linkColor: null,
+  axonStrength: 1,
+  skyDensity: 1,
   gargantuaExternal: false,
   selection: new Set(),
   hovered: null,
@@ -458,7 +488,10 @@ export class NeuralRenderer {
     if (opts.background === 'nebula') {
       // Nebula is emitted light. On paper it would be a grey smudge, so the
       // light theme falls through to the plain surface instead.
-      if (opts.theme !== 'light') this.drawNebula(ctx, viewport, opts);
+      if (opts.theme !== 'light') {
+        this.drawNebula(ctx, viewport, opts);
+        this.drawStarfield(ctx, viewport, opts);
+      }
       return;
     }
 
@@ -560,10 +593,138 @@ export class NeuralRenderer {
     void viewport;
   }
 
+  /**
+   * Tiles of deep sky, one per parallax layer.
+   *
+   * A star field is the classic case for tiling: the sky is statistically
+   * uniform, so one seamless tile blitted across the viewport is
+   * indistinguishable from generating every star, and it turns thousands of
+   * `arc()` calls a frame into a handful of `drawImage`s. Two layers at
+   * different parallax rates give the depth that a single flat sheet cannot.
+   */
+  private skyTiles: Surface[] = [];
+
   /** Backing buffer for the composed nebula, at half resolution. */
   private nebulaBuffer: Surface | null = null;
   private nebulaBufferTime = -Infinity;
   private nebulaBufferSize = { width: 0, height: 0 };
+
+  /**
+   * The deep sky behind everything.
+   *
+   * Drawn in screen space with a **parallax** offset rather than in world
+   * space, and that is the whole design. Real stars are effectively at
+   * infinity: they should barely shift as you pan across a board, and they
+   * should not grow when you zoom into a galaxy. Painting them in world units
+   * would do both and turn the sky into confetti glued to the canvas.
+   *
+   * Two layers at different rates — 4% and 11% of the camera — because a single
+   * sheet of stars reads as wallpaper. With two, the near layer visibly leads
+   * the far one as you pan, and the board acquires depth for the cost of one
+   * extra blit per tile.
+   *
+   * Cost is flat: the tiles are built once and the number of blits depends only
+   * on the size of the viewport, never on the size of the board.
+   */
+  private drawStarfield(
+    ctx: CanvasRenderingContext2D,
+    viewport: Viewport,
+    opts: RenderOptions,
+  ): void {
+    if (opts.skyDensity <= 0) return;
+    this.ensureSkyTiles();
+    if (this.skyTiles.length === 0) return;
+
+    const TILE = 512;
+    // Far layer first, so the near one composites over it.
+    const parallax = [0.04, 0.11];
+
+    ctx.save();
+    ctx.globalCompositeOperation = this.palette.additive;
+
+    for (let layer = 0; layer < this.skyTiles.length; layer++) {
+      const tile = this.skyTiles[layer]!;
+      const rate = parallax[layer] ?? 0.08;
+
+      // The camera drags the sky by a fraction of its own motion. Modulo keeps
+      // the offset inside one tile however far the board has been panned, which
+      // is what stops the arithmetic drifting into float noise on a large one.
+      const offsetX = -(((viewport.x * viewport.zoom * rate) % TILE) + TILE) % TILE;
+      const offsetY = -(((viewport.y * viewport.zoom * rate) % TILE) + TILE) % TILE;
+
+      ctx.globalAlpha = Math.min(1, (layer === 0 ? 0.75 : 1) * opts.skyDensity);
+
+      for (let x = offsetX; x < this.cssWidth; x += TILE) {
+        for (let y = offsetY; y < this.cssHeight; y += TILE) {
+          ctx.drawImage(tile as CanvasImageSource, x, y);
+          this.stats.drawCalls++;
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Build the two sky tiles.
+   *
+   * Seamless by construction: every star is drawn a second time wrapped across
+   * whichever edge it overlaps, so the tile can abut itself without a visible
+   * seam. Brightness follows a cubic distribution — a great many faint stars
+   * and very few bright ones — which is what a real magnitude distribution
+   * looks like and is most of why an evenly-bright field reads as fake.
+   */
+  private ensureSkyTiles(): void {
+    if (this.skyTiles.length === 2) return;
+
+    const TILE = 512;
+
+    this.skyTiles = [0, 1].map((layer) => {
+      const surface = this.createSurface(TILE);
+      surface.width = TILE;
+      surface.height = TILE;
+      const sctx = surface.getContext('2d') as CanvasRenderingContext2D | null;
+      if (!sctx) return surface;
+
+      const random = mulberry32(0x5eed + layer * 7919);
+      // The far layer is denser and fainter; the near one sparser and brighter.
+      const count = layer === 0 ? 260 : 120;
+
+      for (let i = 0; i < count; i++) {
+        const x = random() * TILE;
+        const y = random() * TILE;
+
+        const magnitude = random() ** 3;
+        const radius = (layer === 0 ? 0.45 : 0.7) + magnitude * (layer === 0 ? 0.7 : 1.5);
+        const alpha = 0.16 + magnitude * (layer === 0 ? 0.5 : 0.84);
+
+        // Stellar classes: mostly white, a cool blue minority, a warm one.
+        const temperature = random();
+        const tint =
+          temperature < 0.14
+            ? '#BFD4FF'
+            : temperature > 0.9
+              ? '#FFD3A8'
+              : '#FFFFFF';
+
+        sctx.fillStyle = rgba(tint, alpha);
+
+        // Drawn up to four times so a star straddling an edge appears on the
+        // opposite one too. Without this the tiling shows as a visible grid of
+        // star-free gutters.
+        for (const dx of [0, x < radius ? TILE : x > TILE - radius ? -TILE : 0]) {
+          for (const dy of [0, y < radius ? TILE : y > TILE - radius ? -TILE : 0]) {
+            if ((dx !== 0 || dy !== 0) && dx === 0 && dy === 0) continue;
+            sctx.beginPath();
+            sctx.arc(x + dx, y + dy, radius, 0, Math.PI * 2);
+            sctx.fill();
+          }
+        }
+      }
+
+      return surface;
+    });
+  }
 
   /** Re-compose the nebula into its buffer. */
   private composeNebula(opts: RenderOptions): void {
@@ -874,7 +1035,7 @@ export class NeuralRenderer {
     zoom: number,
     opts: RenderOptions,
   ): void {
-    const kind = galaxyCoreFor(galaxy.id);
+    const kind = coreOf(galaxy);
 
     // Rule 2: pick the size on screen, then convert back to world units.
     const wanted = galaxy.radius * 0.055 * zoom;
@@ -1461,7 +1622,10 @@ export class NeuralRenderer {
       }
 
       const dimmed = opts.focus && !opts.focus.has(edge.source) && !opts.focus.has(edge.target);
-      const key = `${edge.color}|${edge.kind}|${dimmed ? 'd' : 'n'}`;
+      // Batching on the *resolved* colour, so forcing every link to one colour
+      // also collapses the board to a single batch — one stroke() for the lot.
+      const paint = opts.linkColor ?? edge.color;
+      const key = `${paint}|${edge.kind}|${dimmed ? 'd' : 'n'}`;
       const batch = this.edgeBatches.get(key);
       if (batch) batch.push(edge);
       else this.edgeBatches.set(key, [edge]);
@@ -1745,7 +1909,7 @@ export class NeuralRenderer {
           const point = bezierPoint(from, c1, c2, to, tt);
           const falloff = (1 - i / 4) ** 2;
 
-          ctx.fillStyle = rgba(edge.color, 0.55 * fade * falloff);
+          ctx.fillStyle = rgba(opts.linkColor ?? edge.color, 0.55 * fade * falloff);
           ctx.beginPath();
           ctx.arc(point.x, point.y, (2.6 - i * 0.45) * scale, 0, Math.PI * 2);
           ctx.fill();
@@ -1859,7 +2023,7 @@ export class NeuralRenderer {
       const to = Math.min(1, t + span);
 
       ctx.strokeStyle = rgba(
-        edge.color,
+        opts.linkColor ?? edge.color,
         Math.min(1, 0.85 * fade * this.palette.edgeScale),
       );
       // Width in screen pixels, so a filament stays visible however far out
@@ -1877,12 +2041,12 @@ export class NeuralRenderer {
       const hy = ay + (by - ay) * t;
       if (this.palette.model === 'ink') {
         // A small solid dot. A blitted glow sprite over white is a grey blur.
-        ctx.fillStyle = rgba(edge.color, Math.min(1, fade));
+        ctx.fillStyle = rgba(opts.linkColor ?? edge.color, Math.min(1, fade));
         ctx.beginPath();
         ctx.arc(hx, hy, 3.2 * scale, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        const headSprite = this.glow.get(edge.color, 14, 1.5);
+        const headSprite = this.glow.get(opts.linkColor ?? edge.color, 14, 1.5);
         const headDrawn = headSprite.radius * scale * 0.9;
 
         ctx.globalAlpha = fade;
@@ -1921,7 +2085,7 @@ export class NeuralRenderer {
     opts: RenderOptions,
     viewport: Viewport,
   ): void {
-    if (opts.galaxyLinks.length === 0) return;
+    if (opts.galaxyLinks.length === 0 || opts.axonStrength <= 0) return;
 
     const byId = new Map(opts.galaxies.map((galaxy) => [galaxy.id, galaxy]));
     const scale = 1 / viewport.zoom;
@@ -1944,10 +2108,16 @@ export class NeuralRenderer {
 
       const thickness = Math.min(6, 0.8 + Math.log2(1 + link.weight)) * scale;
 
+      // The override applies here too, so "make the web white" means the whole
+      // web — regions included — rather than only the note-level synapses.
+      const fromPaint = opts.linkColor ?? a.color;
+      const toPaint = opts.linkColor ?? b.color;
+      const k = opts.axonStrength;
+
       const gradient = ctx.createLinearGradient(from.x, from.y, to.x, to.y);
-      gradient.addColorStop(0, rgba(a.color, 0.34));
-      gradient.addColorStop(0.5, rgba(a.color, 0.12));
-      gradient.addColorStop(1, rgba(b.color, 0.34));
+      gradient.addColorStop(0, rgba(fromPaint, 0.34 * k));
+      gradient.addColorStop(0.5, rgba(fromPaint, 0.12 * k));
+      gradient.addColorStop(1, rgba(toPaint, 0.34 * k));
 
       ctx.strokeStyle = gradient;
       ctx.lineWidth = thickness;
@@ -1975,14 +2145,14 @@ export class NeuralRenderer {
         const point = bezierPoint(from, c1, c2, to, tt);
         const falloff = (1 - i / 5) ** 2;
 
-        ctx.fillStyle = rgba(seed % 2 === 0 ? a.color : b.color, 0.6 * fade * falloff);
+        ctx.fillStyle = rgba(seed % 2 === 0 ? fromPaint : toPaint, 0.6 * fade * falloff * k);
         ctx.beginPath();
         ctx.arc(point.x, point.y, (thickness * 1.8 - i * thickness * 0.28), 0, Math.PI * 2);
         ctx.fill();
       }
 
       const head = bezierPoint(from, c1, c2, to, along);
-      ctx.fillStyle = rgba(this.palette.spark, 0.9 * fade);
+      ctx.fillStyle = rgba(this.palette.spark, 0.9 * fade * k);
       ctx.beginPath();
       ctx.arc(head.x, head.y, thickness * 0.9, 0, Math.PI * 2);
       ctx.fill();
@@ -2644,6 +2814,7 @@ export class NeuralRenderer {
     this.stars.clear();
     this.galaxyCache.clear();
     this.nebulaSprites = [];
+    this.skyTiles = [];
     this.nebulaBuffer = null;
     this.visible.length = 0;
     this.edgeBatches.clear();
