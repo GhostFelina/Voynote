@@ -214,6 +214,14 @@ export function CanvasControls({
                 step={0.01}
                 onChange={(intensity) => onGargantuaChange({ intensity })}
               />
+              <Slider
+                label={strings.glow}
+                value={gargantua.bloom}
+                min={0}
+                max={1}
+                step={0.01}
+                onChange={(bloom) => onGargantuaChange({ bloom })}
+              />
               <Swatches
                 label={strings.colour}
                 options={ACCENTS}

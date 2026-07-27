@@ -68,6 +68,8 @@ export interface EngineCallbacks {
   onNotesDestroyed?: (ids: string[]) => void;
   /** A galaxy was dropped into Gargantua, along with everything in it. */
   onGalaxyDestroyed?: (galaxyId: string) => void;
+  /** The pointer moved onto or off the hole, so the cursor can say so. */
+  onGargantuaHover?: (over: boolean) => void;
   /** A star was clicked; the UI opens a card for exactly this one. */
   onNodeActivate?: (id: string | null) => void;
 }
@@ -133,6 +135,8 @@ export class CanvasEngine {
   private trashArmed = false;
   /** Grab offset while the hole itself is being dragged. */
   private gargantuaDrag: { dx: number; dy: number } | null = null;
+  /** Last reported hover state for the hole, so the callback is not spammed. */
+  private hoveringGargantua = false;
 
   /** The reticle the panel raises to point at a row's counterpart. */
   private locator: { id: string; at: number } | null = null;
@@ -620,7 +624,18 @@ export class CanvasEngine {
      * 4x sits comfortably inside the visible disc without reaching so far that
      * an ordinary pan near the hole gets captured.
      */
-    return Math.hypot(world.x - g.x, world.y - g.y) < g.radius * 4;
+    return Math.hypot(world.x - g.x, world.y - g.y) < g.radius * 5.5;
+  }
+
+  /**
+   * Is the pointer over the hole right now?
+   *
+   * Exposed so the canvas can change the cursor. A draggable object that gives
+   * no sign of being draggable is, for most people, not draggable — which is
+   * most of why this gesture went unfound.
+   */
+  isOverGargantua(screen: Point): boolean {
+    return this.onGargantua(this.viewport.toWorld(screen.x, screen.y));
   }
 
   getGargantua(): { x: number; y: number; radius: number } | null {
@@ -1034,6 +1049,12 @@ export class CanvasEngine {
           this.hovered = next;
           this.callbacks.onHoverChange?.(next);
           this.invalidate();
+        }
+
+        const overHole = !next && this.onGargantua(this.viewport.toWorld(screen.x, screen.y));
+        if (overHole !== this.hoveringGargantua) {
+          this.hoveringGargantua = overHole;
+          this.callbacks.onGargantuaHover?.(overHole);
         }
         break;
       }

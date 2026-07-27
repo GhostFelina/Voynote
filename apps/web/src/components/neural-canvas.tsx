@@ -78,6 +78,8 @@ export function NeuralCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engine = useRef<CanvasEngine | null>(null);
   const [ready, setReady] = useState(false);
+  /** Grab cursor while the pointer is over Gargantua — see `onGargantuaHover`. */
+  const [overHole, setOverHole] = useState(false);
 
   // Callbacks live in a ref so changing a handler does not tear down and
   // rebuild the engine — which would lose the viewport and the selection.
@@ -145,6 +147,7 @@ export function NeuralCanvas({
         onNotesDestroyed: (ids) => handlers.current.onNotesDestroyed?.(ids),
         onGalaxyDestroyed: (id) => handlers.current.onGalaxyDestroyed?.(id),
         onContextMenu: (target, screen) => handlers.current.onContextMenu?.(target, screen),
+        onGargantuaHover: setOverHole,
       },
     );
 
@@ -361,7 +364,7 @@ export function NeuralCanvas({
       onDoubleClick={handleDoubleClick}
       onContextMenu={handleContextMenu}
       onKeyDown={handleKeyDown}
-      style={{ touchAction: 'none', cursor: 'grab' }}
+      style={{ touchAction: 'none', cursor: overHole ? 'move' : 'grab' }}
     />
   );
 }

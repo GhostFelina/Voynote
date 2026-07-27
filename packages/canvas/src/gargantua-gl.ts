@@ -768,6 +768,8 @@ export interface GargantuaSettings {
   accent: string;
   /** Overall opacity of the whole object. */
   intensity: number;
+  /** How far light spills past its own edges. 0 turns the post chain off. */
+  bloom: number;
 }
 
 export const DEFAULT_GARGANTUA: GargantuaSettings = {
@@ -777,7 +779,18 @@ export const DEFAULT_GARGANTUA: GargantuaSettings = {
   doppler: 0.48,
   starDensity: 1.05,
   accent: '#FF5733',
-  intensity: 0.85,
+  bloom: 0.15,
+  /*
+   * The one value deliberately *not* copied from BlackHolock's settings.
+   *
+   * Saved there as 0.4, and correct there: `uIntensity` scales the final alpha,
+   * and that app composites the hole over a lit desktop, where 0.4 reads as a
+   * translucent object hanging in front of your work. This board is black.
+   * Multiplying alpha against black does not make the hole translucent, it
+   * makes it dim — at 0.4 it all but disappeared. Everything else in the grade
+   * is the author's; this is on a slider if they want it back.
+   */
+  intensity: 0.9,
 };
 
 /** Everything the layer needs to place and grade the hole for one frame. */
@@ -804,6 +817,280 @@ export interface GargantuaFrame {
 /** How far past the shadow the effect paints, as a multiple of the radius. */
 export const GARGANTUA_INFLUENCE = 8;
 
+
+/* ------------------------------------------------------------------ */
+/* Bloom                                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Bloom, ported from BlackHolock's post chain.
+ *
+ * Emissive renders live or die on this. Without it a bright accretion disc is
+ * just a pale shape; with it, light spills past its own edges the way it does
+ * through a real lens, and the disc reads as something genuinely luminous
+ * rather than something merely light-coloured. It is the last visible gap
+ * between this hole and the one in the desktop app.
+ *
+ *   scene ─▶ bright pass (½) ─▶ blur H,V ────────┐
+ *                            ─▶ blur H,V (¼) ────┤
+ *   scene ──────────────────────────────────────▶ composite
+ *
+ * Two blur scales rather than one: the tight pass gives the disc its crisp
+ * halo, the wide pass the ambient glow that sells the scale of the object.
+ *
+ * Everything is premultiplied, which matters here more than usual — the layer
+ * has to stay perfectly transparent where nothing is drawn, and bloom must
+ * spread *alpha* as well as colour or the halo would be invisible against the
+ * board behind it.
+ */
+const QUAD_VERTEX = /* glsl */ `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main() {
+  vec2 v = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  vUv = v * 0.5 + 0.5;
+  gl_Position = vec4(v, 0.0, 1.0);
+}`;
+
+/**
+ * Bright pass with a soft knee. A hard threshold makes bloom pop on and off as
+ * brightness crosses the line, which flickers badly on a rotating disc.
+ */
+const BRIGHT_FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D uSource;
+uniform float uThreshold;
+uniform float uKnee;
+in vec2 vUv;
+out vec4 fragColor;
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float luma = dot(src.rgb, vec3(0.2126, 0.7152, 0.0722));
+  float soft = clamp(luma - uThreshold + uKnee, 0.0, 2.0 * uKnee);
+  soft = soft * soft / (4.0 * uKnee + 1e-5);
+  float contribution = max(soft, luma - uThreshold) / max(luma, 1e-5);
+  fragColor = src * clamp(contribution, 0.0, 1.0);
+}`;
+
+/** Separable Gaussian, five bilinear taps standing in for nine. */
+const BLUR_FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D uSource;
+uniform vec2 uDirection;
+in vec2 vUv;
+out vec4 fragColor;
+void main() {
+  const float o1 = 1.3846153846;
+  const float o2 = 3.2307692308;
+  const float w0 = 0.2270270270;
+  const float w1 = 0.3162162162;
+  const float w2 = 0.0702702703;
+  vec4 sum = texture(uSource, vUv) * w0;
+  sum += texture(uSource, vUv + uDirection * o1) * w1;
+  sum += texture(uSource, vUv - uDirection * o1) * w1;
+  sum += texture(uSource, vUv + uDirection * o2) * w2;
+  sum += texture(uSource, vUv - uDirection * o2) * w2;
+  fragColor = sum;
+}`;
+
+const COMPOSITE_FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D uScene;
+uniform sampler2D uBloomTight;
+uniform sampler2D uBloomWide;
+uniform float uBloomStrength;
+in vec2 vUv;
+out vec4 fragColor;
+float dither(vec2 pixel) {
+  return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+}
+void main() {
+  vec4 scene = texture(uScene, vUv);
+  vec4 bloom = texture(uBloomTight, vUv) * 0.62 + texture(uBloomWide, vUv) * 0.38;
+  vec4 result = scene + bloom * uBloomStrength;
+  // Alpha can exceed 1 once bloom is added; colour is premultiplied, so it has
+  // to be clamped against the same ceiling or the halo picks up a tint.
+  result.a = min(result.a, 1.0);
+  result.rgb = min(result.rgb, vec3(result.a));
+  result.rgb += (dither(gl_FragCoord.xy) - 0.5) / 255.0;
+  fragColor = result;
+}`;
+
+interface Target {
+  fbo: WebGLFramebuffer;
+  texture: WebGLTexture;
+  width: number;
+  height: number;
+}
+
+class BloomPipeline {
+  private bright: WebGLProgram | null;
+  private blur: WebGLProgram | null;
+  private composite: WebGLProgram | null;
+
+  private scene: Target | null = null;
+  private half: [Target, Target] | null = null;
+  private quarter: [Target, Target] | null = null;
+
+  private width = 0;
+  private height = 0;
+
+  /** How much bloom to add. 0 skips the whole chain. */
+  strength = 0.15;
+
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    build: (vertex: string, fragment: string) => WebGLProgram | null,
+  ) {
+    this.bright = build(QUAD_VERTEX, BRIGHT_FRAGMENT);
+    this.blur = build(QUAD_VERTEX, BLUR_FRAGMENT);
+    this.composite = build(QUAD_VERTEX, COMPOSITE_FRAGMENT);
+  }
+
+  get supported(): boolean {
+    return this.bright !== null && this.blur !== null && this.composite !== null;
+  }
+
+  private makeTarget(width: number, height: number): Target {
+    const gl = this.gl;
+    const texture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    // Linear, so the blur's half-texel taps get hardware filtering for free.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    return { fbo, texture, width, height };
+  }
+
+  private resize(width: number, height: number): void {
+    if (width === this.width && height === this.height && this.scene) return;
+    this.release();
+
+    this.width = width;
+    this.height = height;
+
+    const hw = Math.max(1, width >> 1);
+    const hh = Math.max(1, height >> 1);
+    const qw = Math.max(1, width >> 2);
+    const qh = Math.max(1, height >> 2);
+
+    this.scene = this.makeTarget(width, height);
+    this.half = [this.makeTarget(hw, hh), this.makeTarget(hw, hh)];
+    this.quarter = [this.makeTarget(qw, qh), this.makeTarget(qw, qh)];
+  }
+
+  /**
+   * Point rendering at the offscreen scene buffer.
+   *
+   * Returns false when bloom is off or unavailable, in which case the caller
+   * draws straight to the canvas exactly as before.
+   */
+  begin(width: number, height: number): boolean {
+    if (!this.supported || this.strength <= 0) return false;
+    const gl = this.gl;
+    this.resize(width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene!.fbo);
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    return true;
+  }
+
+  /** Run the chain and composite to the canvas. */
+  finish(): void {
+    const gl = this.gl;
+    if (!this.scene || !this.half || !this.quarter) return;
+
+    // The whole chain replaces rather than blends; blending is only for the
+    // final composite onto the page.
+    gl.disable(gl.BLEND);
+
+    const draw = (program: WebGLProgram, target: Target | null) => {
+      if (target) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+        gl.viewport(0, 0, target.width, target.height);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, this.width, this.height);
+      }
+      gl.useProgram(program);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+
+    const bindSource = (program: WebGLProgram, name: string, texture: WebGLTexture, unit: number) => {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      const location = gl.getUniformLocation(program, name);
+      if (location) gl.uniform1i(location, unit);
+    };
+
+    // --- bright pass, into half[0] --------------------------------
+    gl.useProgram(this.bright!);
+    bindSource(this.bright!, 'uSource', this.scene.texture, 0);
+    gl.uniform1f(gl.getUniformLocation(this.bright!, 'uThreshold'), 0.6);
+    gl.uniform1f(gl.getUniformLocation(this.bright!, 'uKnee'), 0.35);
+    draw(this.bright!, this.half[0]);
+
+    // --- tight blur, half res -------------------------------------
+    const blurInto = (from: Target, to: Target, dx: number, dy: number) => {
+      gl.useProgram(this.blur!);
+      bindSource(this.blur!, 'uSource', from.texture, 0);
+      gl.uniform2f(gl.getUniformLocation(this.blur!, 'uDirection'), dx / from.width, dy / from.height);
+      draw(this.blur!, to);
+    };
+
+    blurInto(this.half[0], this.half[1], 1, 0);
+    blurInto(this.half[1], this.half[0], 0, 1);
+
+    // --- wide blur, quarter res -----------------------------------
+    blurInto(this.half[0], this.quarter[0], 1, 0);
+    blurInto(this.quarter[0], this.quarter[1], 0, 1);
+    blurInto(this.quarter[1], this.quarter[0], 1, 0);
+
+    // --- composite ------------------------------------------------
+    gl.useProgram(this.composite!);
+    bindSource(this.composite!, 'uScene', this.scene.texture, 0);
+    bindSource(this.composite!, 'uBloomTight', this.half[0].texture, 1);
+    bindSource(this.composite!, 'uBloomWide', this.quarter[0].texture, 2);
+    gl.uniform1f(gl.getUniformLocation(this.composite!, 'uBloomStrength'), this.strength);
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    draw(this.composite!, null);
+  }
+
+  private release(): void {
+    const gl = this.gl;
+    for (const target of [this.scene, ...(this.half ?? []), ...(this.quarter ?? [])]) {
+      if (!target) continue;
+      gl.deleteFramebuffer(target.fbo);
+      gl.deleteTexture(target.texture);
+    }
+    this.scene = null;
+    this.half = null;
+    this.quarter = null;
+  }
+
+  dispose(): void {
+    const gl = this.gl;
+    this.release();
+    if (this.bright) gl.deleteProgram(this.bright);
+    if (this.blur) gl.deleteProgram(this.blur);
+    if (this.composite) gl.deleteProgram(this.composite);
+    this.bright = null;
+    this.blur = null;
+    this.composite = null;
+  }
+}
+
 /** `#rrggbb` to channels. Local so this module stays free of package imports. */
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
   let h = hex.replace('#', '');
@@ -818,6 +1105,7 @@ export class GargantuaLayer {
   private program: WebGLProgram | null = null;
   private uniforms = new Map<string, WebGLUniformLocation | null>();
   private vao: WebGLVertexArrayObject | null = null;
+  private post: BloomPipeline | null = null;
 
   /** Cached so the drawing buffer is only resized when it actually changes. */
   private width = 0;
@@ -839,6 +1127,7 @@ export class GargantuaLayer {
     this.gl = gl;
     this.program = this.build(gl);
     this.vao = gl.createVertexArray();
+    this.post = new BloomPipeline(gl, (vertex, fragment) => this.link(gl, vertex, fragment));
   }
 
   /** False when WebGL2 is unavailable, so the caller can fall back. */
@@ -847,8 +1136,16 @@ export class GargantuaLayer {
   }
 
   private build(gl: WebGL2RenderingContext): WebGLProgram | null {
-    const vertex = this.compile(gl, gl.VERTEX_SHADER, VERTEX);
-    const fragment = this.compile(gl, gl.FRAGMENT_SHADER, PREAMBLE + FRAGMENT);
+    return this.link(gl, VERTEX, PREAMBLE + FRAGMENT);
+  }
+
+  private link(
+    gl: WebGL2RenderingContext,
+    vertexSource: string,
+    fragmentSource: string,
+  ): WebGLProgram | null {
+    const vertex = this.compile(gl, gl.VERTEX_SHADER, vertexSource);
+    const fragment = this.compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
     if (!vertex || !fragment) return null;
 
     const program = gl.createProgram();
@@ -936,9 +1233,17 @@ export class GargantuaLayer {
       this.height = height;
     }
 
-    gl.viewport(0, 0, width, height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    // With bloom on, the hole is drawn into an offscreen buffer and the post
+    // chain composites it; otherwise it goes straight to the canvas.
+    if (this.post) this.post.strength = frame.settings.bloom;
+    const offscreen = this.post?.begin(width, height) ?? false;
+
+    if (!offscreen) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, width, height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
 
     gl.useProgram(program);
     gl.bindVertexArray(this.vao);
@@ -1008,22 +1313,31 @@ export class GargantuaLayer {
     // Full opacity while a note hovers over it, so the target visibly flares.
     this.set1f('uIntensity', frame.armed ? 1 : grade.intensity);
     this.set1f('uNebula', 0);
-    // No desktop behind the hole to drag inward, so suction has nothing to act
-    // on here — the setting only matters when a screen texture is bound.
-    this.set1f('uSuction', 0);
+    // 1.2 as saved. It only bites when a screen texture is bound, which it
+    // never is here, but carrying the value keeps the grade honest.
+    this.set1f('uSuction', 1.2);
     // Style 0 — the classic Interstellar grade, as saved.
     this.set1f('uStyle', 0);
 
-    // Premultiplied source, so `ONE` rather than `SRC_ALPHA`.
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    // Premultiplied source, so `ONE` rather than `SRC_ALPHA`. Into the
+    // offscreen buffer nothing is behind it, so blending is off there.
+    if (offscreen) {
+      gl.disable(gl.BLEND);
+    } else {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
+
+    if (offscreen) this.post!.finish();
   }
 
   dispose(): void {
     const gl = this.gl;
     if (!gl) return;
+    this.post?.dispose();
+    this.post = null;
     if (this.program) gl.deleteProgram(this.program);
     if (this.vao) gl.deleteVertexArray(this.vao);
     this.program = null;
