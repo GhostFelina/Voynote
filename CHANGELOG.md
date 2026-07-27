@@ -7,6 +7,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 <!-- next -->
 
+## 0.3.0 — 2026-07-27
+
+The landing page is chapters, not a card grid; the notes panel has Apple Notes' row anatomy.
+
+
 ## 0.2.3 — 2026-07-27
 
 Bloom, ported from BlackHolock; the hole matches its saved grade.

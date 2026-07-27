@@ -1,6 +1,6 @@
 {
   "name": "@voynote/i18n",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "private": true,
   "description": "Voynote translations — 10 locales, type-safe, no missing keys.",
   "type": "module",

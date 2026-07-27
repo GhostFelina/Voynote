@@ -20,6 +20,7 @@ one commit — see `scripts/release.mjs`.
 | Version | Date | Summary |
 | --- | --- | --- |
 <!-- releases -->
+| `0.3.0` | 2026-07-27 | The landing page is chapters, not a card grid; the notes panel has Apple Notes' row anatomy. |
 | `0.2.3` | 2026-07-27 | Bloom, ported from BlackHolock; the hole matches its saved grade. |
 | `0.2.2` | 2026-07-27 | The lensed sky is back: stars bend into arcs around Gargantua. |
 | `0.2.1` | 2026-07-27 | Gargantua was drawn upside down; the hole now moves and tilts correctly. |
