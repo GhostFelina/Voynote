@@ -35,11 +35,7 @@ export async function generateMetadata({
   };
 }
 
-export default async function WorkspacePage({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
+export default async function WorkspacePage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   const { t, messages } = getTranslator(locale);
 
@@ -90,6 +86,8 @@ export default async function WorkspacePage({
         allNotes: t('canvas', 'allNotes'),
         zoomTo: t('canvas', 'zoomTo'),
         openNote: t('note', 'openNote'),
+        pin: t('note', 'pin'),
+        unpin: t('note', 'unpin'),
         delete: t('common', 'delete'),
         swallowed: t('canvas', 'swallowed'),
         restore: t('canvas', 'restore'),

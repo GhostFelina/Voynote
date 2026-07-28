@@ -50,7 +50,7 @@ export function LanguageSwitcher({
         value={currentLocale}
         onChange={(event) => change(event.target.value)}
         disabled={isPending}
-        className="cursor-pointer appearance-none rounded-full border border-line bg-transparent py-2 pl-3 pr-7 text-sm text-ink-soft transition-colors hover:border-line-strong hover:text-ink focus:outline-none disabled:opacity-50"
+        className="border-line text-ink-soft hover:border-line-strong hover:text-ink max-w-[92px] cursor-pointer appearance-none truncate rounded-full border bg-transparent py-2 pr-6 pl-2.5 text-[12px] transition-colors focus:outline-none disabled:opacity-50 sm:max-w-none sm:pr-7 sm:pl-3 sm:text-sm"
       >
         {LOCALES.map((locale) => (
           <option key={locale} value={locale} className="bg-overlay text-ink">
@@ -60,7 +60,7 @@ export function LanguageSwitcher({
       </select>
       <svg
         viewBox="0 0 12 12"
-        className="pointer-events-none absolute right-2.5 h-3 w-3 text-ink-dim"
+        className="text-ink-dim pointer-events-none absolute right-2.5 h-3 w-3"
         aria-hidden="true"
       >
         <path d="M2 4.5 6 8.5 10 4.5" stroke="currentColor" strokeWidth="1.4" fill="none" />

@@ -128,10 +128,13 @@ const es: Messages = {
 
     featureExportTitle: 'Nunca atrapado',
     featureExportBody:
-      'Exporta cualquier tablero a Markdown, PDF o a un paquete abierto `.voynote`, documentado lo bastante bien como para que otro escriba su propio importador. Irse siempre es posible.',    chapterAgeTitle: 'Tus notas se enfrían',
-    chapterAgeBody: 'Cuanto más tiempo pasa una nota sin tocarse, más baja su estrella por la secuencia estelar: blanca, ámbar, naranja y al final una gigante roja hinchada. Sin insignias, sin ordenaciones, sin recordatorios. El tablero simplemente se ve frío donde dejaste de pensar.',
+      'Exporta cualquier tablero a Markdown, PDF o a un paquete abierto `.voynote`, documentado lo bastante bien como para que otro escriba su propio importador. Irse siempre es posible.',
+    chapterAgeTitle: 'Tus notas se enfrían',
+    chapterAgeBody:
+      'Cuanto más tiempo pasa una nota sin tocarse, más baja su estrella por la secuencia estelar: blanca, ámbar, naranja y al final una gigante roja hinchada. Sin insignias, sin ordenaciones, sin recordatorios. El tablero simplemente se ve frío donde dejaste de pensar.',
     chapterTrashTitle: 'Borrar es un lugar',
-    chapterTrashBody: 'Mucho más allá de las galaxias hay un agujero negro. Arrastra una nota hasta él y será engullida. Nada desaparece de verdad — espera en Engullidas hasta que lo vacíes — y el gesto solo resulta tan satisfactorio porque puede deshacerse.',
+    chapterTrashBody:
+      'Mucho más allá de las galaxias hay un agujero negro. Arrastra una nota hasta él y será engullida. Nada desaparece de verdad — espera en Engullidas hasta que lo vacíes — y el gesto solo resulta tan satisfactorio porque puede deshacerse.',
 
     ageFresh: 'Escrita hoy',
     ageCold: 'Un año sin tocar',
@@ -597,8 +600,7 @@ const es: Messages = {
   },
 
   a11y: {
-    canvasLabel:
-      'Lienzo de notas. Usa las flechas para desplazarte y más y menos para el zoom.',
+    canvasLabel: 'Lienzo de notas. Usa las flechas para desplazarte y más y menos para el zoom.',
     nodeLabel: 'Nota: {title}. {connections} conexiones.',
     edgeLabel: 'Conexión de {source} a {target}.',
     closeDialog: 'Cerrar el diálogo',

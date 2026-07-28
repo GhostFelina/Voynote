@@ -1,11 +1,12 @@
 import Link from 'next/link';
+import Image from 'next/image';
 
-import type { CelestialBody } from '@voynote/core';
-
-import { GargantuaFigure } from '~/components/gargantua-figure';
+import { CosmicReminderShowcase } from '~/components/cosmic-reminder-showcase';
 import { HeroBoard } from '~/components/hero-board';
-import { BodyPortrait, BodyShowcase } from '~/components/home-sections';
-import { AgeingFigure, ZoomFigure } from '~/components/landing-figures';
+import { HeroNoteJourney } from '~/components/hero-note-journey';
+import { AgeingFigure } from '~/components/landing-figures';
+import { LandingCinematicFigure } from '~/components/landing-cinematic-figure';
+import { LandingNoteCreationShowcase } from '~/components/landing-note-creation-showcase';
 import { Reveal } from '~/components/reveal';
 import { getTranslator, siteUrl } from '~/lib/i18n';
 
@@ -53,20 +54,6 @@ import { getTranslator, siteUrl } from '~/lib/i18n';
 export default async function HomeScreen({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   const { t } = getTranslator(locale);
-
-  const bodyNames = {
-    terran: t('canvas', 'bodyTerran'),
-    gasGiant: t('canvas', 'bodyGasGiant'),
-    ringed: t('canvas', 'bodyRinged'),
-    iceGiant: t('canvas', 'bodyIceGiant'),
-    lava: t('canvas', 'bodyLava'),
-    desert: t('canvas', 'bodyDesert'),
-    barren: t('canvas', 'bodyBarren'),
-    star: t('canvas', 'bodyStar'),
-    comet: t('canvas', 'bodyComet'),
-    meteor: t('canvas', 'bodyMeteor'),
-    asteroid: t('canvas', 'bodyAsteroid'),
-  } satisfies Record<CelestialBody, string>;
 
   /**
    * The remaining capabilities.
@@ -119,16 +106,27 @@ export default async function HomeScreen({ params }: { params: Promise<{ locale:
       */}
       <section className="relative isolate flex min-h-[92dvh] flex-col justify-center overflow-hidden">
         <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
-          <HeroBoard className="h-full w-full" />
-          {/* Down the middle, so the sentence sits on something dark. */}
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_58%_46%_at_50%_44%,var(--color-void)_18%,transparent_78%)] opacity-90" />
+          <Image
+            src="/images/cosmic/hero-cosmic-atlas-v2.webp"
+            alt=""
+            fill
+            priority
+            sizes="100vw"
+            className="object-cover object-[72%_center] sm:object-center"
+          />
+          {/* A true-black reading field, while the galaxies and black hole
+              remain visible around the headline rather than behind it. */}
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_48%_48%_at_50%_44%,rgba(0,0,0,.92)_0%,rgba(0,0,0,.68)_48%,transparent_82%)]" />
+          <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(0,0,0,.2),transparent_30%,rgba(0,0,0,.24)_70%,#000_100%)]" />
           {/* Into the page at the bottom, so the section ends without a seam. */}
-          <div className="absolute inset-x-0 bottom-0 h-52 bg-gradient-to-b from-transparent to-void" />
-          <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-void to-transparent" />
+          <div className="to-void absolute inset-x-0 bottom-0 h-52 bg-gradient-to-b from-transparent" />
+          <div className="from-void absolute inset-x-0 top-0 h-28 bg-gradient-to-b to-transparent" />
         </div>
 
-        <div className="mx-auto flex max-w-5xl flex-col items-center px-5 pt-16 text-center">
-          <span className="text-[11px] font-medium uppercase tracking-[0.22em] text-ink-dim">
+        <HeroNoteJourney locale={locale} />
+
+        <div className="mx-auto flex max-w-5xl flex-col items-center px-5 pt-14 text-center">
+          <span className="text-ink-dim text-[11px] font-medium tracking-[0.22em] uppercase">
             {t('landing', 'heroBadge')}
           </span>
 
@@ -137,11 +135,11 @@ export default async function HomeScreen({ params }: { params: Promise<{ locale:
             Display type wants negative tracking; at this size the default
             spacing reads as gappy and amateur, and the fix is a single value.
           */}
-          <h1 className="mt-7 text-balance text-[clamp(2.9rem,8.4vw,6rem)] font-semibold leading-[0.98] tracking-[-0.042em] text-ink">
+          <h1 className="mt-7 max-w-[13ch] text-[clamp(3rem,8.4vw,6.2rem)] leading-[0.94] font-semibold tracking-[-0.052em] text-balance text-white [text-shadow:0_2px_28px_rgba(0,0,0,.65)]">
             {t('landing', 'heroTitle')}
           </h1>
 
-          <p className="mt-8 max-w-[42ch] text-pretty text-[clamp(1.06rem,1.7vw,1.32rem)] leading-[1.6] text-ink-soft">
+          <p className="text-ink-soft mt-8 max-w-[42ch] text-[clamp(1.06rem,1.7vw,1.32rem)] leading-[1.6] text-pretty">
             {t('landing', 'heroSubtitle')}
           </p>
 
@@ -154,12 +152,34 @@ export default async function HomeScreen({ params }: { params: Promise<{ locale:
             </Link>
           </div>
 
-          <p className="mt-7 text-[13px] text-ink-dim">{t('landing', 'heroNote')}</p>
+          <p className="text-ink-dim mt-7 text-[13px]">{t('landing', 'heroNote')}</p>
         </div>
       </section>
 
       {/* ============================================================ */}
-      {/* 2 — A folder is a galaxy                                      */}
+      {/* 2 — Create a note, create a world                             */}
+      {/* ============================================================ */}
+      <Screen tinted>
+        <Statement
+          eyebrow={locale === 'tr' ? 'Not oluşturma' : 'Note creation'}
+          title={
+            locale === 'tr'
+              ? 'Bir fikirden, yaşayan bir dünyaya.'
+              : 'From an idea to a living world.'
+          }
+          body={
+            locale === 'tr'
+              ? 'Galaksinizi seçin, notunuzu yazın ve ona bir gökcismi verin. Voynote düşüncenizi düz bir listede saklamak yerine kainatınızın içinde yaşatır.'
+              : 'Choose a galaxy, write your note, and give it a celestial body. Voynote lets your thought live inside your universe instead of storing it in a flat list.'
+          }
+        />
+        <Reveal delay={120} className="mt-16 flex w-full justify-center">
+          <LandingNoteCreationShowcase locale={locale} />
+        </Reveal>
+      </Screen>
+
+      {/* ============================================================ */}
+      {/* 3 — A folder is a galaxy                                      */}
       {/* ============================================================ */}
       <Screen>
         <Statement
@@ -167,9 +187,11 @@ export default async function HomeScreen({ params }: { params: Promise<{ locale:
           title={t('landing', 'featureGraphTitle')}
           body={t('landing', 'featureGraphBody')}
         />
-        <Reveal delay={120} className="mt-16 w-full max-w-3xl">
-          <ZoomFigure
-            steps={[t('landing', 'zoomFar'), t('landing', 'zoomMid'), t('landing', 'zoomNear')]}
+        <Reveal delay={120} className="mt-16 w-full max-w-4xl">
+          <LandingCinematicFigure
+            src="/images/cosmic/galaxy-merger.webp"
+            alt="Two spiral galaxies interacting in deep space"
+            caption={t('landing', 'zoomFar')}
           />
         </Reveal>
       </Screen>
@@ -191,16 +213,11 @@ export default async function HomeScreen({ params }: { params: Promise<{ locale:
           body={t('landing', 'featureCanvasBody')}
         />
 
-        <Reveal delay={120} className="mt-20 w-full max-w-5xl">
-          <BodyShowcase names={bodyNames} />
-        </Reveal>
-
-        <Reveal delay={200} className="mt-24 w-full max-w-3xl">
-          <BodyPortrait
-            kind="ringed"
-            label={bodyNames.ringed}
-            detail={t('landing', 'featureLinkBody')}
-          />
+        <Reveal delay={120} className="mt-16 w-full max-w-5xl">
+          <div className="relative aspect-[16/9] overflow-hidden rounded-[1.75rem] border border-white/10 bg-black shadow-2xl shadow-violet-950/20">
+            <HeroBoard className="h-full w-full" />
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(0,0,0,.48)_100%)]" />
+          </div>
         </Reveal>
       </Screen>
 
@@ -219,25 +236,43 @@ export default async function HomeScreen({ params }: { params: Promise<{ locale:
       </Screen>
 
       {/* ============================================================ */}
-      {/* 5 — Deleting is a place                                       */}
+      {/* 5 — A reminder becomes an event                               */}
       {/* ============================================================ */}
       <Screen tinted>
+        <Statement
+          eyebrow={t('reminder', 'reminders')}
+          title={t('landing', 'featureRemindTitle')}
+          body={t('landing', 'featureRemindBody')}
+        />
+        <Reveal delay={120} className="mt-16 flex w-full justify-center">
+          <CosmicReminderShowcase locale={locale} />
+        </Reveal>
+      </Screen>
+
+      {/* ============================================================ */}
+      {/* 6 — Deleting is a place                                       */}
+      {/* ============================================================ */}
+      <Screen>
         <Statement
           eyebrow={t('canvas', 'gargantua')}
           title={t('landing', 'chapterTrashTitle')}
           body={t('landing', 'chapterTrashBody')}
         />
         <Reveal delay={120} className="mt-16 w-full max-w-2xl">
-          <GargantuaFigure caption={t('canvas', 'gargantua')} />
+          <LandingCinematicFigure
+            src="/images/cosmic/black-hole-deletion.webp"
+            alt="A glowing celestial fragment approaching a gravitationally lensed black hole"
+            caption={t('canvas', 'gargantua')}
+          />
         </Reveal>
       </Screen>
 
       {/* ============================================================ */}
-      {/* 6 — The spec sheet                                            */}
+      {/* 7 — The spec sheet                                            */}
       {/* ============================================================ */}
       <section className="mx-auto max-w-5xl px-5 py-32">
         <Reveal>
-          <h2 className="max-w-[16ch] text-balance text-[clamp(1.7rem,3.2vw,2.4rem)] font-medium tracking-[-0.03em] text-ink">
+          <h2 className="text-ink max-w-[16ch] text-[clamp(1.7rem,3.2vw,2.4rem)] font-medium tracking-[-0.03em] text-balance">
             {t('landing', 'featuresTitle')}
           </h2>
         </Reveal>
@@ -245,11 +280,11 @@ export default async function HomeScreen({ params }: { params: Promise<{ locale:
         <dl className="mt-16 grid gap-x-16 sm:grid-cols-2">
           {specs.map((spec, index) => (
             <Reveal key={spec.title} delay={index * 40}>
-              <div className="border-t border-line py-7">
-                <dt className="text-[15px] font-medium tracking-[-0.01em] text-ink">
+              <div className="border-line border-t py-7">
+                <dt className="text-ink text-[15px] font-medium tracking-[-0.01em]">
                   {spec.title}
                 </dt>
-                <dd className="mt-2.5 text-[13.5px] leading-[1.7] text-ink-soft">{spec.body}</dd>
+                <dd className="text-ink-soft mt-2.5 text-[13.5px] leading-[1.7]">{spec.body}</dd>
               </div>
             </Reveal>
           ))}
@@ -261,7 +296,7 @@ export default async function HomeScreen({ params }: { params: Promise<{ locale:
           interrupted the argument to reassure somebody who had not yet been
           given anything to be unsure about.
         */}
-        <ul className="mt-14 flex flex-wrap items-center gap-y-3 border-t border-line pt-8 text-[11px] uppercase tracking-[0.14em] text-ink-dim">
+        <ul className="border-line text-ink-dim mt-14 flex flex-wrap items-center gap-y-3 border-t pt-8 text-[11px] tracking-[0.14em] uppercase">
           {[
             t('landing', 'trustOffline'),
             t('landing', 'trustEncrypted'),
@@ -269,7 +304,7 @@ export default async function HomeScreen({ params }: { params: Promise<{ locale:
             t('landing', 'trustLanguages'),
           ].map((badge, index) => (
             <li key={badge} className="flex items-center">
-              {index > 0 ? <span className="mx-4 h-3 w-px bg-line" aria-hidden="true" /> : null}
+              {index > 0 ? <span className="bg-line mx-4 h-3 w-px" aria-hidden="true" /> : null}
               {badge}
             </li>
           ))}
@@ -277,19 +312,19 @@ export default async function HomeScreen({ params }: { params: Promise<{ locale:
       </section>
 
       {/* ============================================================ */}
-      {/* 7 — The end                                                   */}
+      {/* 8 — The end                                                   */}
       {/* ============================================================ */}
-      <section className="relative isolate overflow-hidden px-5 pb-44 pt-16 text-center">
+      <section className="relative isolate overflow-hidden px-5 pt-16 pb-44 text-center">
         <div
           className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[62vh] bg-[radial-gradient(ellipse_58%_72%_at_50%_100%,rgba(124,92,255,0.14),transparent_72%)]"
           aria-hidden="true"
         />
 
         <Reveal className="mx-auto max-w-3xl">
-          <h2 className="text-balance text-[clamp(2.2rem,5.6vw,3.9rem)] font-semibold leading-[1.04] tracking-[-0.036em] text-ink">
+          <h2 className="text-ink text-[clamp(2.2rem,5.6vw,3.9rem)] leading-[1.04] font-semibold tracking-[-0.036em] text-balance">
             {t('landing', 'ctaTitle')}
           </h2>
-          <p className="mx-auto mt-7 max-w-[42ch] text-pretty text-[15.5px] leading-[1.75] text-ink-soft">
+          <p className="text-ink-soft mx-auto mt-7 max-w-[42ch] text-[15.5px] leading-[1.75] text-pretty">
             {t('landing', 'ctaSubtitle')}
           </p>
           <div className="mt-12 flex flex-wrap items-center justify-center gap-3">
@@ -344,13 +379,13 @@ function Screen({ children, tinted }: { children: React.ReactNode; tinted?: bool
 function Statement({ eyebrow, title, body }: { eyebrow: string; title: string; body: string }) {
   return (
     <Reveal className="flex max-w-3xl flex-col items-center text-center">
-      <span className="text-[11px] font-medium uppercase tracking-[0.22em] text-ink-dim">
+      <span className="text-ink-dim text-[11px] font-medium tracking-[0.22em] uppercase">
         {eyebrow}
       </span>
-      <h2 className="mt-6 max-w-[18ch] text-balance text-[clamp(2rem,4.6vw,3.4rem)] font-semibold leading-[1.05] tracking-[-0.035em] text-ink">
+      <h2 className="text-ink mt-6 max-w-[18ch] text-[clamp(2rem,4.6vw,3.4rem)] leading-[1.05] font-semibold tracking-[-0.035em] text-balance">
         {title}
       </h2>
-      <p className="mt-7 max-w-[48ch] text-pretty text-[clamp(0.98rem,1.5vw,1.12rem)] leading-[1.7] text-ink-soft">
+      <p className="text-ink-soft mt-7 max-w-[48ch] text-[clamp(0.98rem,1.5vw,1.12rem)] leading-[1.7] text-pretty">
         {body}
       </p>
     </Reveal>

@@ -3,26 +3,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { DEFAULT_GARGANTUA, type CanvasEngine } from '@voynote/canvas';
-import {
-  galaxyAt,
-  placeInGalaxy,
-  stellarForId,
-  suggestGalaxyPosition,
-  uuid,
-} from '@voynote/core';
-import type { CelestialBody, Edge, Galaxy, HitTarget, Note, Point } from '@voynote/core';
+import { galaxyAt, placeInGalaxy, stellarForId, suggestGalaxyPosition, uuid } from '@voynote/core';
+import type { Edge, Galaxy, HitTarget, Note, Point } from '@voynote/core';
 
 import { usePersistentAppearance } from '~/lib/appearance';
 import { buildDemoBoard } from '~/lib/demo-data';
 
-import { BodyPicker, type BodyPickerStrings } from './body-picker';
 import { CanvasControls, DEFAULT_FIELD, type CanvasControlStrings } from './canvas-controls';
 import { ContextMenu, type MenuItem } from './context-menu';
+import { CosmicReminderEvent } from './cosmic-reminder-event';
 import { GalaxyCreator, type GalaxyCreatorStrings, type GalaxyDraft } from './galaxy-creator';
 import { GargantuaLayerView } from './gargantua-layer';
 import { NeuralCanvas } from './neural-canvas';
+import {
+  NoteCreationFlow,
+  type CosmicEventKind,
+  type NoteCreationDraft,
+  type NoteCreationStrings,
+} from './note-creation-flow';
 import { NotePanel, type NotePanelStrings } from './note-panel';
 import { SplitHandle, useSplit } from './split';
+
+const BOARD_STORAGE_KEY = 'voynote.demo.board.v1';
+const TRASH_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The workspace: canvas on the left, notes on the right.
@@ -56,10 +59,7 @@ import { SplitHandle, useSplit } from './split';
  */
 
 export interface WorkspaceStrings
-  extends NotePanelStrings,
-    CanvasControlStrings,
-    BodyPickerStrings,
-    GalaxyCreatorStrings {
+  extends NotePanelStrings, CanvasControlStrings, NoteCreationStrings, GalaxyCreatorStrings {
   canvasLabel: string;
   universeView: string;
   resizePanel: string;
@@ -70,6 +70,8 @@ export interface WorkspaceStrings
   trashHint: string;
   zoomTo: string;
   openNote: string;
+  pin: string;
+  unpin: string;
   delete: string;
   /** Carries `{visible}` and `{total}`. */
   drawnTemplate: string;
@@ -84,6 +86,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   const [notes, setNotes] = useState<Note[]>(initial.notes);
   const [edges, setEdges] = useState<Edge[]>(initial.edges);
   const [galaxies, setGalaxies] = useState<Galaxy[]>(initial.galaxies);
+  const [boardHydrated, setBoardHydrated] = useState(false);
 
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [selectedGalaxyId, setSelectedGalaxyId] = useState<string | null>(null);
@@ -91,6 +94,10 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   const [zoom, setZoom] = useState(1);
   const [panelOpen, setPanelOpen] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; target: HitTarget } | null>(null);
+  const [cosmicEvent, setCosmicEvent] = useState<{
+    kind: CosmicEventKind;
+    noteTitle: string;
+  } | null>(null);
 
   /**
    * Which creation dialog is open, and where the thing will go.
@@ -105,6 +112,99 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   >(null);
 
   const split = useSplit();
+
+  // The public demo is local-first: positions, bodies, edits, pin state,
+  // galaxies and soft-deletes survive reloads without pretending a backend is
+  // connected. Deleted notes age out after the product's seven-day promise.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(BOARD_STORAGE_KEY);
+      if (raw) {
+        const stored = JSON.parse(raw) as {
+          notes?: Note[];
+          edges?: Edge[];
+          galaxies?: Galaxy[];
+        };
+        const cutoff = Date.now() - TRASH_RETENTION_MS;
+        if (Array.isArray(stored.notes)) {
+          const retainedIds = new Set(
+            stored.notes
+              .filter((note) => !note.deletedAt || new Date(note.deletedAt).getTime() >= cutoff)
+              .map((note) => note.id),
+          );
+          setNotes(stored.notes.filter((note) => retainedIds.has(note.id)));
+          if (Array.isArray(stored.edges)) {
+            setEdges(
+              stored.edges.filter(
+                (edge) => retainedIds.has(edge.sourceId) && retainedIds.has(edge.targetId),
+              ),
+            );
+          }
+        }
+        if (Array.isArray(stored.galaxies)) {
+          setGalaxies(
+            stored.galaxies.filter(
+              (galaxy) => !galaxy.deletedAt || new Date(galaxy.deletedAt).getTime() >= cutoff,
+            ),
+          );
+        }
+      }
+    } catch {
+      // Corrupt or denied storage should never stop the demo from opening.
+    } finally {
+      setBoardHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    const check = () => {
+      const now = Date.now();
+      const due = notes.find(
+        (note) =>
+          !note.deletedAt &&
+          note.reminder &&
+          !note.reminderState?.lastFiredAt &&
+          new Date(note.reminder.dueAt).getTime() <= now,
+      );
+      if (!due?.reminder) return;
+      const firedAt = new Date().toISOString();
+      const eventTag = due.tags.find((tag) => tag.startsWith('cosmic:'))?.slice(7);
+      const kind: CosmicEventKind =
+        eventTag === 'galaxy-collision' || eventTag === 'supernova'
+          ? eventTag
+          : 'neutron-collision';
+      setNotes((current) =>
+        current.map((note) =>
+          note.id === due.id
+            ? {
+                ...note,
+                reminderState: {
+                  fireCount: 1,
+                  lastFiredAt: firedAt,
+                  nextFireAt: null,
+                  acknowledgedAt: null,
+                  completedAt: null,
+                  snoozedUntil: null,
+                },
+              }
+            : note,
+        ),
+      );
+      setCosmicEvent({ kind, noteTitle: due.title || strings.untitled });
+    };
+    check();
+    const timer = window.setInterval(check, 1000);
+    return () => window.clearInterval(timer);
+  }, [notes, strings.untitled]);
+
+  useEffect(() => {
+    if (!boardHydrated) return;
+    try {
+      window.localStorage.setItem(BOARD_STORAGE_KEY, JSON.stringify({ notes, edges, galaxies }));
+    } catch {
+      // The session remains fully usable when storage is unavailable.
+    }
+  }, [boardHydrated, notes, edges, galaxies]);
 
   // How loud the field is drawn. Kept in state so the sliders re-render only
   // the options object, not the board — and kept in storage so a refresh does
@@ -123,18 +223,14 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
       snapToGrid: false,
       neuralActivity: true,
       glowStrength: field.glowStrength,
-      linkStrength: field.linkStrength,
+      // Connections remain part of the data model, but their light/line layer
+      // is deliberately disabled until the next visual language is designed.
+      linkStrength: 0,
       linkColor: field.linkColor,
-      axonStrength: field.axonStrength,
+      axonStrength: 0,
       skyDensity: field.skyDensity,
     }),
-    [
-      field.glowStrength,
-      field.linkStrength,
-      field.linkColor,
-      field.axonStrength,
-      field.skyDensity,
-    ],
+    [field.glowStrength, field.linkColor, field.skyDensity],
   );
 
   /* ---------------------------------------------------------------- */
@@ -190,8 +286,8 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
    * puts it somewhere you are not looking.
    */
   const createNote = useCallback(
-    (id: string, body: CelestialBody, galaxyId: string | null, at?: Point) => {
-      const galaxy = galaxyId ? galaxies.find((g) => g.id === galaxyId) : null;
+    (draft: NoteCreationDraft, at?: Point) => {
+      const galaxy = draft.galaxyId ? galaxies.find((g) => g.id === draft.galaxyId) : null;
       const template = notes[0];
       if (!template) return;
 
@@ -214,22 +310,40 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
       const now = new Date().toISOString();
       const note: Note = {
         ...template,
-        id,
-        title: '',
-        contentText: '',
+        id: draft.id,
+        title: draft.title,
+        contentText: draft.contentText,
         x: position.x,
         y: position.y,
         width: size.width,
         height: size.height,
         isPinned: false,
-        tags: [],
+        reminder: draft.reminderAt
+          ? {
+              mode: 'once',
+              dueAt: draft.reminderAt,
+              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+              escalate: false,
+            }
+          : null,
+        reminderState: draft.reminderAt
+          ? {
+              fireCount: 0,
+              lastFiredAt: null,
+              nextFireAt: draft.reminderAt,
+              acknowledgedAt: null,
+              completedAt: null,
+              snoozedUntil: null,
+            }
+          : null,
+        tags: draft.reminderAt ? [...draft.tags, `cosmic:${draft.cosmicEvent}`] : draft.tags,
         galaxyId: galaxy?.id ?? null,
         style: {
           ...template.style,
-          body,
+          body: draft.body,
           shape: 'capsule',
           color: galaxy?.color ?? template.style.color,
-          glow: stellarForId(id),
+          glow: stellarForId(draft.id),
           intensity: 1,
         },
         createdAt: now,
@@ -237,14 +351,14 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
       };
 
       setNotes((current) => [...current, note]);
-      setSelectedNoteId(id);
+      setSelectedNoteId(draft.id);
       setPanelOpen(true);
       setCreating(null);
 
       // Announce it on the canvas so you can watch it form. On a board of a
       // hundred points, a note that simply exists on the next frame is
       // indistinguishable from one that was always there.
-      requestAnimationFrame(() => engine.current?.announceBirth(id));
+      requestAnimationFrame(() => engine.current?.announceBirth(draft.id));
     },
     [galaxies, notes],
   );
@@ -305,7 +419,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   /* ---------------------------------------------------------------- */
 
   const changeNote = useCallback(
-    (id: string, patch: { title?: string; contentText?: string }) => {
+    (id: string, patch: { title?: string; contentText?: string; isPinned?: boolean }) => {
       setNotes((current) =>
         current.map((note) =>
           note.id === id
@@ -392,9 +506,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   const styleNote = useCallback((id: string, patch: { color?: string; intensity?: number }) => {
     setNotes((current) =>
       current.map((note) =>
-        note.id === id
-          ? { ...note, style: { ...note.style, ...patch }, rev: note.rev + 1 }
-          : note,
+        note.id === id ? { ...note, style: { ...note.style, ...patch }, rev: note.rev + 1 } : note,
       ),
     );
   }, []);
@@ -421,6 +533,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   const emptyTrash = useCallback(() => {
     setNotes((current) => current.filter((note) => !note.deletedAt));
     setEdges((current) => current.filter((edge) => !edge.deletedAt));
+    setGalaxies((current) => current.filter((galaxy) => !galaxy.deletedAt));
   }, []);
 
   const updateGalaxy = useCallback((id: string, patch: Partial<Galaxy>) => {
@@ -433,18 +546,62 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
     );
   }, []);
 
-  const deleteGalaxy = useCallback((id: string) => {
-    const at = new Date().toISOString();
-    setGalaxies((current) =>
-      current.map((galaxy) => (galaxy.id === id ? { ...galaxy, deletedAt: at } : galaxy)),
-    );
-    // The notes survive — they simply stop belonging anywhere. Deleting a
-    // folder should never be a way to lose writing by accident.
-    setNotes((current) =>
-      current.map((note) => (note.galaxyId === id ? { ...note, galaxyId: null } : note)),
-    );
-    setSelectedGalaxyId(null);
-  }, []);
+  const deleteGalaxy = useCallback(
+    (id: string) => {
+      const at = new Date().toISOString();
+      setGalaxies((current) =>
+        current.map((galaxy) => (galaxy.id === id ? { ...galaxy, deletedAt: at } : galaxy)),
+      );
+      setNotes((current) =>
+        current.map((note) =>
+          note.galaxyId === id && !note.deletedAt ? { ...note, deletedAt: at } : note,
+        ),
+      );
+      setEdges((current) => {
+        const memberIds = new Set(
+          notes.filter((note) => note.galaxyId === id && !note.deletedAt).map((note) => note.id),
+        );
+        return current.map((edge) =>
+          memberIds.has(edge.sourceId) || memberIds.has(edge.targetId)
+            ? { ...edge, deletedAt: at }
+            : edge,
+        );
+      });
+      setSelectedGalaxyId(null);
+    },
+    [notes],
+  );
+
+  const restoreGalaxy = useCallback(
+    (id: string) => {
+      const swallowedAt = galaxies.find((galaxy) => galaxy.id === id)?.deletedAt ?? null;
+      if (!swallowedAt) return;
+      const memberIds = new Set(
+        notes
+          .filter((note) => note.galaxyId === id && note.deletedAt === swallowedAt)
+          .map((note) => note.id),
+      );
+      setGalaxies((current) =>
+        current.map((galaxy) => (galaxy.id === id ? { ...galaxy, deletedAt: null } : galaxy)),
+      );
+      setNotes((current) =>
+        current.map((note) =>
+          note.galaxyId === id && note.deletedAt === swallowedAt
+            ? { ...note, deletedAt: null }
+            : note,
+        ),
+      );
+      setEdges((current) =>
+        current.map((edge) =>
+          edge.deletedAt === swallowedAt &&
+          (memberIds.has(edge.sourceId) || memberIds.has(edge.targetId))
+            ? { ...edge, deletedAt: null }
+            : edge,
+        ),
+      );
+    },
+    [galaxies, notes],
+  );
 
   const handleNodeMove = useCallback((moves: Array<{ id: string; x: number; y: number }>) => {
     setNotes((current) => {
@@ -576,8 +733,14 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
 
     if (menu.target.type === 'node') {
       const id = menu.target.id;
+      const note = notes.find((candidate) => candidate.id === id);
       return [
         { id: 'open', label: strings.openNote, onSelect: () => selectNote(id) },
+        {
+          id: 'pin',
+          label: note?.isPinned ? strings.unpin : strings.pin,
+          onSelect: () => changeNote(id, { isPinned: !note?.isPinned }),
+        },
         {
           id: 'move',
           label: strings.moveToGalaxy,
@@ -594,8 +757,14 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
 
     if (menu.target.type === 'galaxy') {
       const id = menu.target.id;
+      const galaxy = galaxies.find((candidate) => candidate.id === id);
       return [
         { id: 'open', label: strings.notes, onSelect: () => selectGalaxy(id) },
+        {
+          id: 'pin',
+          label: galaxy?.isPinned ? strings.unpin : strings.pin,
+          onSelect: () => updateGalaxy(id, { isPinned: !galaxy?.isPinned }),
+        },
         {
           id: 'zoom',
           label: strings.zoomTo,
@@ -634,18 +803,19 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
     requestGalaxy,
     deleteNote,
     deleteGalaxy,
+    changeNote,
+    updateGalaxy,
+    notes,
+    galaxies,
   ]);
 
   const liveNotes = useMemo(() => notes.filter((note) => !note.deletedAt), [notes]);
-  const liveGalaxies = useMemo(
-    () => galaxies.filter((galaxy) => !galaxy.deletedAt),
-    [galaxies],
-  );
+  const liveGalaxies = useMemo(() => galaxies.filter((galaxy) => !galaxy.deletedAt), [galaxies]);
 
   return (
     <div
       ref={split.containerRef}
-      className="flex h-[calc(100dvh-4rem)] w-full overflow-hidden bg-void"
+      className="bg-void flex h-[calc(100dvh-4rem)] w-full overflow-hidden"
     >
       {/* ------------------------------------------------------------ */}
       {/* Canvas — everything the panel is not using                     */}
@@ -717,14 +887,17 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           <IconButton label={strings.zoomOut} onClick={() => engine.current?.viewport.zoomBy(0.75)}>
             <path d="M5 10h10" />
           </IconButton>
-          <span className="min-w-[3rem] text-center font-mono text-[11px] tabular-nums text-ink-dim">
+          <span className="text-ink-dim min-w-[3rem] text-center font-mono text-[11px] tabular-nums">
             {Math.round(zoom * 100)}%
           </span>
           <IconButton label={strings.zoomIn} onClick={() => engine.current?.viewport.zoomBy(1.33)}>
             <path d="M10 5v10M5 10h10" />
           </IconButton>
-          <span className="mx-0.5 h-4 w-px bg-line" aria-hidden="true" />
-          <IconButton label={strings.galaxyView} onClick={() => engine.current?.fitToGalaxies(true)}>
+          <span className="bg-line mx-0.5 h-4 w-px" aria-hidden="true" />
+          <IconButton
+            label={strings.galaxyView}
+            onClick={() => engine.current?.fitToGalaxies(true)}
+          >
             <ellipse cx="10" cy="10" rx="7" ry="3.4" />
             <circle cx="10" cy="10" r="1.6" />
           </IconButton>
@@ -737,7 +910,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           </IconButton>
         </div>
 
-        <p className="pointer-events-none absolute bottom-4 right-4 max-w-[18rem] text-right font-mono text-[11px] leading-relaxed text-ink-dim">
+        <p className="text-ink-dim pointer-events-none absolute right-4 bottom-4 max-w-[18rem] text-right font-mono text-[11px] leading-relaxed">
           {strings.drawnTemplate
             .replace('{visible}', String(liveNotes.length))
             .replace('{total}', String(liveNotes.length))}
@@ -749,7 +922,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
         <button
           type="button"
           onClick={() => setPanelOpen(true)}
-          className="glass absolute right-4 top-4 rounded-full px-4 py-2 text-[13px] font-medium text-ink lg:hidden"
+          className="glass text-ink absolute top-4 right-4 rounded-full px-4 py-2 text-[13px] font-medium lg:hidden"
         >
           {strings.notes}
         </button>
@@ -780,7 +953,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           strings={strings}
           locale={locale}
           notes={notes}
-          galaxies={liveGalaxies}
+          galaxies={galaxies}
           selectedNoteId={selectedNoteId}
           selectedGalaxyId={selectedGalaxyId}
           hoveredNoteId={hoveredNoteId}
@@ -796,6 +969,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           onUpdateGalaxy={updateGalaxy}
           onDeleteGalaxy={deleteGalaxy}
           onRestoreNote={restoreNote}
+          onRestoreGalaxy={restoreGalaxy}
           onEmptyTrash={emptyTrash}
         />
       </div>
@@ -805,10 +979,12 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
       ) : null}
 
       {creating?.kind === 'note' ? (
-        <BodyPicker
+        <NoteCreationFlow
           strings={strings}
+          galaxies={liveGalaxies}
+          initialGalaxyId={creating.galaxyId}
           onClose={() => setCreating(null)}
-          onCreate={(id, body) => createNote(id, body, creating.galaxyId, creating.at)}
+          onCreate={(draft) => createNote(draft, creating.at)}
         />
       ) : null}
 
@@ -821,6 +997,15 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
         />
       ) : null}
 
+      {cosmicEvent ? (
+        <CosmicReminderEvent
+          kind={cosmicEvent.kind}
+          locale={locale}
+          noteTitle={cosmicEvent.noteTitle}
+          onDismiss={() => setCosmicEvent(null)}
+        />
+      ) : null}
+
       {/* Scrim behind the sliding panel on small screens. */}
       {panelOpen ? (
         <button
@@ -828,7 +1013,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           aria-hidden="true"
           tabIndex={-1}
           onClick={() => setPanelOpen(false)}
-          className="fixed inset-0 z-30 bg-void/60 lg:hidden"
+          className="bg-void/60 fixed inset-0 z-30 lg:hidden"
         />
       ) : null}
     </div>
@@ -850,7 +1035,7 @@ function IconButton({
       onClick={onClick}
       title={label}
       aria-label={label}
-      className="rounded-lg p-1.5 text-ink-soft transition-colors hover:bg-overlay hover:text-ink"
+      className="text-ink-soft hover:bg-overlay hover:text-ink rounded-lg p-1.5 transition-colors"
     >
       <svg viewBox="0 0 20 20" className="h-4 w-4" aria-hidden="true">
         <g

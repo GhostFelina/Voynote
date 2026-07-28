@@ -215,8 +215,7 @@ export function NeuralCanvas({
     if (ready && options) engine.current?.setOptions(options);
   }, [ready, options]);
 
-  // The canvas paints itself, so it cannot inherit the theme through CSS the
-  // way the rest of the page does — it has to be told.
+  // The canvas paints itself, so it cannot inherit the theme through CSS.
   const { resolved } = useTheme();
   useEffect(() => {
     if (ready) engine.current?.setOptions({ theme: resolved });

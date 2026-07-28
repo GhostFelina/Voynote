@@ -46,6 +46,8 @@ export interface NotePanelStrings {
   tags: string;
   addTag: string;
   search: string;
+  pin: string;
+  unpin: string;
   rename: string;
   colour: string;
   brightness: string;
@@ -82,7 +84,10 @@ export interface NotePanelProps {
   onHoverNote: (id: string | null) => void;
   onSelectNote: (id: string | null) => void;
   onSelectGalaxy: (id: string | null) => void;
-  onChangeNote: (id: string, patch: { title?: string; contentText?: string }) => void;
+  onChangeNote: (
+    id: string,
+    patch: { title?: string; contentText?: string; isPinned?: boolean },
+  ) => void;
   onCreateNote: (galaxyId: string | null) => void;
   onCreateGalaxy: () => void;
   onDeleteNote: (id: string) => void;
@@ -91,6 +96,7 @@ export interface NotePanelProps {
   onUpdateGalaxy: (id: string, patch: Partial<Galaxy>) => void;
   onDeleteGalaxy: (id: string) => void;
   onRestoreNote: (id: string) => void;
+  onRestoreGalaxy: (id: string) => void;
   onEmptyTrash: () => void;
 }
 
@@ -120,6 +126,7 @@ export function NotePanel({
   onUpdateGalaxy,
   onDeleteGalaxy,
   onRestoreNote,
+  onRestoreGalaxy,
   onEmptyTrash,
 }: NotePanelProps) {
   const [showTrash, setShowTrash] = useState(false);
@@ -127,10 +134,11 @@ export function NotePanel({
   const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? null;
   const selectedGalaxy = galaxies.find((galaxy) => galaxy.id === selectedGalaxyId) ?? null;
   const swallowed = notes.filter((note) => note.deletedAt);
+  const swallowedGalaxies = galaxies.filter((galaxy) => galaxy.deletedAt);
 
   return (
     <aside
-      className="flex h-full min-h-0 w-full flex-col border-l border-line bg-base"
+      className="border-line bg-base flex h-full min-h-0 w-full flex-col border-l"
       aria-label={strings.notes}
     >
       {showTrash ? (
@@ -138,8 +146,10 @@ export function NotePanel({
           strings={strings}
           locale={locale}
           notes={swallowed}
+          galaxies={swallowedGalaxies}
           onBack={() => setShowTrash(false)}
-          onRestore={onRestoreNote}
+          onRestoreNote={onRestoreNote}
+          onRestoreGalaxy={onRestoreGalaxy}
           onEmpty={onEmptyTrash}
         />
       ) : selectedNote ? (
@@ -181,7 +191,7 @@ export function NotePanel({
           onSelectNote={onSelectNote}
           onCreateGalaxy={onCreateGalaxy}
           onCreateNote={() => onCreateNote(null)}
-          swallowedCount={swallowed.length}
+          swallowedCount={swallowed.length + swallowedGalaxies.length}
           onOpenTrash={() => setShowTrash(true)}
         />
       )}
@@ -258,12 +268,12 @@ function AgeDot({ note }: { note: Note }) {
 function EmptyState({ title, body }: { title: string; body: string }) {
   return (
     <div className="flex flex-col items-center px-6 py-14 text-center">
-      <svg viewBox="0 0 48 48" className="h-9 w-9 text-line-strong" aria-hidden="true">
+      <svg viewBox="0 0 48 48" className="text-line-strong h-9 w-9" aria-hidden="true">
         <circle cx="24" cy="24" r="15" stroke="currentColor" strokeWidth="1.5" fill="none" />
         <circle cx="24" cy="24" r="2.4" fill="currentColor" />
       </svg>
-      <p className="mt-4 text-[13.5px] font-medium text-ink-soft">{title}</p>
-      <p className="mt-1.5 max-w-[26ch] text-[12.5px] leading-[1.6] text-ink-dim">{body}</p>
+      <p className="text-ink-soft mt-4 text-[13.5px] font-medium">{title}</p>
+      <p className="text-ink-dim mt-1.5 max-w-[26ch] text-[12.5px] leading-[1.6]">{body}</p>
     </div>
   );
 }
@@ -278,9 +288,9 @@ function SearchField({
   label: string;
 }) {
   return (
-    <div className="sticky top-0 z-10 bg-base/85 px-3 pb-2 backdrop-blur-xl">
-      <div className="flex items-center gap-2 rounded-lg bg-raised px-2.5 py-[7px]">
-        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0 text-ink-dim" aria-hidden="true">
+    <div className="bg-base/85 sticky top-0 z-10 px-3 pb-2 backdrop-blur-xl">
+      <div className="bg-raised flex items-center gap-2 rounded-lg px-2.5 py-[7px]">
+        <svg viewBox="0 0 16 16" className="text-ink-dim h-3.5 w-3.5 shrink-0" aria-hidden="true">
           <circle cx="7" cy="7" r="4.2" stroke="currentColor" strokeWidth="1.4" fill="none" />
           <path d="m10.2 10.2 3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
         </svg>
@@ -290,7 +300,7 @@ function SearchField({
           onChange={(event) => onChange(event.target.value)}
           placeholder={label}
           aria-label={label}
-          className="w-full bg-transparent text-[13px] text-ink placeholder:text-ink-dim focus:outline-none"
+          className="text-ink placeholder:text-ink-dim w-full bg-transparent text-[13px] focus:outline-none"
         />
       </div>
     </div>
@@ -312,7 +322,7 @@ function PanelHeader({
         <button
           type="button"
           onClick={onBack}
-          className="-ml-1 rounded-lg p-1.5 text-ink-dim transition-colors hover:bg-raised hover:text-ink"
+          className="text-ink-dim hover:bg-raised hover:text-ink -ml-1 rounded-lg p-1.5 transition-colors"
           aria-label={backLabel}
         >
           <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
@@ -365,6 +375,11 @@ function GalaxyList({
 }) {
   const [query, setQuery] = useState('');
   const formatDate = useDateFormatter(locale);
+  const retentionLabel = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(7),
+    [locale],
+  );
 
   const live = useMemo(() => notes.filter((note) => !note.deletedAt), [notes]);
 
@@ -406,8 +421,8 @@ function GalaxyList({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PanelHeader backLabel={strings.back}>
-        <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">{strings.notes}</h2>
-        <span className="ml-auto text-[12px] tabular-nums text-ink-dim">{live.length}</span>
+        <h2 className="text-ink text-[15px] font-semibold tracking-[-0.01em]">{strings.notes}</h2>
+        <span className="text-ink-dim ml-auto text-[12px] tabular-nums">{live.length}</span>
       </PanelHeader>
 
       <SearchField value={query} onChange={setQuery} label={strings.search} />
@@ -433,8 +448,9 @@ function GalaxyList({
         ) : galaxies.length === 0 ? (
           <EmptyState title={strings.emptyTitle} body={strings.emptyBody} />
         ) : (
-          galaxies
+          [...galaxies]
             .filter((galaxy) => !galaxy.deletedAt)
+            .sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)))
             .map((galaxy) => (
               <button
                 key={galaxy.id}
@@ -445,13 +461,22 @@ function GalaxyList({
                 }`}
               >
                 <GalaxyGlyph galaxy={galaxy} />
-                <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">
+                <span className="text-ink min-w-0 flex-1 truncate text-[13.5px]">
                   {galaxy.name}
                 </span>
-                <span className="shrink-0 text-[12px] tabular-nums text-ink-dim">
+                {galaxy.isPinned ? (
+                  <span className="text-neuron-violet shrink-0 text-[10.5px] font-medium">
+                    {strings.pin}
+                  </span>
+                ) : null}
+                <span className="text-ink-dim shrink-0 text-[12px] tabular-nums">
                   {counts.get(galaxy.id) ?? 0}
                 </span>
-                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0 text-ink-dim" aria-hidden="true">
+                <svg
+                  viewBox="0 0 16 16"
+                  className="text-ink-dim h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                >
                   <path
                     d="m6 3 5 5-5 5"
                     stroke="currentColor"
@@ -466,28 +491,27 @@ function GalaxyList({
         )}
       </div>
 
-      {swallowedCount > 0 ? (
-        <button
-          type="button"
-          onClick={onOpenTrash}
-          className="mx-2 mb-1 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-raised"
+      <button
+        type="button"
+        onClick={onOpenTrash}
+        className="border-line hover:bg-raised mx-2 mb-1 flex items-center gap-2.5 rounded-lg border-t px-2.5 py-2.5 text-left transition-colors"
+      >
+        {/* A ring with a dark centre: the hole itself, at list scale. */}
+        <span
+          className="grid h-5 w-5 shrink-0 place-items-center rounded-full"
+          style={{ background: '#FF573322', border: '1px solid #FF573355' }}
+          aria-hidden="true"
         >
-          {/* A ring with a dark centre: the hole itself, at list scale. */}
-          <span
-            className="grid h-5 w-5 shrink-0 place-items-center rounded-full"
-            style={{ background: '#FF573322', border: '1px solid #FF573355' }}
-            aria-hidden="true"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-void shadow-[0_0_0_1px_#FF5733]" />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink-soft">
-            {strings.swallowed}
-          </span>
-          <span className="shrink-0 text-[12px] tabular-nums text-ink-dim">{swallowedCount}</span>
-        </button>
-      ) : null}
+          <span className="bg-void h-1.5 w-1.5 rounded-full shadow-[0_0_0_1px_#FF5733]" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="text-ink-soft block truncate text-[13.5px]">{strings.swallowed}</span>
+          <span className="text-ink-dim block text-[10.5px]">{retentionLabel}</span>
+        </span>
+        <span className="text-ink-dim shrink-0 text-[12px] tabular-nums">{swallowedCount}</span>
+      </button>
 
-      <div className="grid gap-1.5 border-t border-line p-2">
+      <div className="border-line grid gap-1.5 border-t p-2">
         <PanelButton onClick={onCreateNote} label={strings.newNote} />
         <PanelButton onClick={onCreateGalaxy} label={strings.newGalaxy} subtle />
       </div>
@@ -552,7 +576,11 @@ function GalaxyNotes({
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const sorted = [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const sorted = [...notes].sort(
+      (a, b) =>
+        Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) ||
+        b.updatedAt.localeCompare(a.updatedAt),
+    );
     if (!needle) return sorted;
     return sorted.filter(
       (note) =>
@@ -565,7 +593,7 @@ function GalaxyNotes({
     <div className="flex h-full min-h-0 flex-col">
       <PanelHeader onBack={onBack} backLabel={strings.back}>
         <GalaxyGlyph galaxy={galaxy} />
-        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
+        <h2 className="text-ink min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em]">
           {galaxy.name}
         </h2>
         <button
@@ -573,7 +601,7 @@ function GalaxyNotes({
           onClick={() => setSettingsOpen((open) => !open)}
           aria-label={strings.customise}
           aria-expanded={settingsOpen}
-          className={`rounded-lg p-1.5 transition-colors hover:bg-raised ${
+          className={`hover:bg-raised rounded-lg p-1.5 transition-colors ${
             settingsOpen ? 'bg-raised text-ink' : 'text-ink-dim hover:text-ink'
           }`}
         >
@@ -620,8 +648,8 @@ function GalaxyNotes({
         )}
       </div>
 
-      <div className="flex items-center justify-between border-t border-line p-2">
-        <span className="pl-1.5 text-[12px] text-ink-dim">
+      <div className="border-line flex items-center justify-between border-t p-2">
+        <span className="text-ink-dim pl-1.5 text-[12px]">
           {fill(strings.noteCountTemplate, { count: notes.length })}
         </span>
         <PanelButton onClick={onCreateNote} label={strings.newNote} compact />
@@ -683,17 +711,13 @@ function NoteRow({
       */}
       <span
         className={`block rounded-lg px-2.5 py-[9px] transition-colors ${
-          selected
-            ? 'bg-neuron-violet/20'
-            : hovered
-              ? 'bg-overlay'
-              : 'group-hover:bg-raised'
+          selected ? 'bg-neuron-violet/20' : hovered ? 'bg-overlay' : 'group-hover:bg-raised'
         }`}
       >
         <span className="flex items-start gap-2">
           <AgeDot note={note} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] font-medium leading-[1.35] tracking-[-0.01em] text-ink">
+            <span className="text-ink block truncate text-[14px] leading-[1.35] font-medium tracking-[-0.01em]">
               {note.title || untitled}
             </span>
             {/*
@@ -703,12 +727,10 @@ function NoteRow({
               titles look alike.
             */}
             <span className="mt-[3px] flex items-baseline gap-1.5 text-[12.5px] leading-[1.35]">
-              <span className="shrink-0 tabular-nums text-ink-soft">
+              <span className="text-ink-soft shrink-0 tabular-nums">
                 {formatDate(note.updatedAt)}
               </span>
-              {body ? (
-                <span className="min-w-0 flex-1 truncate text-ink-dim">{body}</span>
-              ) : null}
+              {body ? <span className="text-ink-dim min-w-0 flex-1 truncate">{body}</span> : null}
             </span>
           </span>
         </span>
@@ -722,7 +744,7 @@ function NoteRow({
         touching a filled pill reads as a seam.
       */}
       <span
-        className={`ml-[38px] mr-2.5 block h-px bg-line transition-opacity group-last:opacity-0 ${
+        className={`bg-line mr-2.5 ml-[38px] block h-px transition-opacity group-last:opacity-0 ${
           selected || hovered ? 'opacity-0' : 'opacity-100'
         }`}
         aria-hidden="true"
@@ -744,15 +766,19 @@ function SwallowedList({
   strings,
   locale,
   notes,
+  galaxies,
   onBack,
-  onRestore,
+  onRestoreNote,
+  onRestoreGalaxy,
   onEmpty,
 }: {
   strings: NotePanelStrings;
   locale: string;
   notes: Note[];
+  galaxies: Galaxy[];
   onBack: () => void;
-  onRestore: (id: string) => void;
+  onRestoreNote: (id: string) => void;
+  onRestoreGalaxy: (id: string) => void;
   onEmpty: () => void;
 }) {
   const formatDate = useDateFormatter(locale);
@@ -760,43 +786,70 @@ function SwallowedList({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PanelHeader onBack={onBack} backLabel={strings.back}>
-        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
+        <h2 className="text-ink min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em]">
           {strings.swallowed}
         </h2>
-        <span className="text-[12px] tabular-nums text-ink-dim">{notes.length}</span>
+        <span className="text-ink-dim text-[12px] tabular-nums">
+          {notes.length + galaxies.length}
+        </span>
       </PanelHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {galaxies.map((galaxy) => (
+          <div key={galaxy.id} className="group px-0">
+            <div className="group-hover:bg-raised flex items-start gap-2 rounded-lg px-2.5 py-[9px] transition-colors">
+              <span className="mt-0.5 text-base" aria-hidden="true">
+                {galaxy.icon}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="text-ink-soft block truncate text-[14px] leading-[1.35]">
+                  {galaxy.name}
+                </span>
+                <span className="text-ink-dim mt-[3px] block text-[12.5px] leading-[1.35]">
+                  {galaxy.deletedAt ? formatDate(galaxy.deletedAt) : ''}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onRestoreGalaxy(galaxy.id)}
+                className="text-neuron-violet hover:bg-neuron-violet/15 shrink-0 rounded-lg px-2 py-1 text-[12.5px] transition-colors"
+              >
+                {strings.restore}
+              </button>
+            </div>
+            <span className="bg-line mx-2.5 block h-px group-last:opacity-0" aria-hidden="true" />
+          </div>
+        ))}
         {notes.map((note) => (
           <div key={note.id} className="group px-0">
-            <div className="flex items-start gap-2 rounded-lg px-2.5 py-[9px] transition-colors group-hover:bg-raised">
+            <div className="group-hover:bg-raised flex items-start gap-2 rounded-lg px-2.5 py-[9px] transition-colors">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] leading-[1.35] text-ink-soft">
+                <span className="text-ink-soft block truncate text-[14px] leading-[1.35]">
                   {note.title || strings.untitled}
                 </span>
-                <span className="mt-[3px] block text-[12.5px] leading-[1.35] text-ink-dim">
+                <span className="text-ink-dim mt-[3px] block text-[12.5px] leading-[1.35]">
                   {note.deletedAt ? formatDate(note.deletedAt) : ''}
                 </span>
               </span>
               <button
                 type="button"
-                onClick={() => onRestore(note.id)}
-                className="shrink-0 rounded-lg px-2 py-1 text-[12.5px] text-neuron-violet transition-colors hover:bg-neuron-violet/15"
+                onClick={() => onRestoreNote(note.id)}
+                className="text-neuron-violet hover:bg-neuron-violet/15 shrink-0 rounded-lg px-2 py-1 text-[12.5px] transition-colors"
               >
                 {strings.restore}
               </button>
             </div>
-            <span className="mx-2.5 block h-px bg-line group-last:opacity-0" aria-hidden="true" />
+            <span className="bg-line mx-2.5 block h-px group-last:opacity-0" aria-hidden="true" />
           </div>
         ))}
       </div>
 
-      {notes.length > 0 ? (
-        <div className="border-t border-line p-2">
+      {notes.length + galaxies.length > 0 ? (
+        <div className="border-line border-t p-2">
           <button
             type="button"
             onClick={onEmpty}
-            className="w-full rounded-lg py-2 text-[13px] font-medium text-danger transition-colors hover:bg-danger/10"
+            className="text-danger hover:bg-danger/10 w-full rounded-lg py-2 text-[13px] font-medium transition-colors"
           >
             {strings.emptyTrash}
           </button>
@@ -839,20 +892,20 @@ function GalaxySettings({
   };
 
   return (
-    <div className="border-y border-line bg-raised/40 px-3 py-3">
+    <div className="border-line bg-raised/40 border-y px-3 py-3">
       <label className="block">
-        <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+        <span className="text-ink-dim text-[11px] font-medium tracking-[0.1em] uppercase">
           {strings.rename}
         </span>
         <input
           value={galaxy.name}
           onChange={(event) => onUpdate({ name: event.target.value })}
-          className="mt-1 w-full rounded-lg bg-base px-2.5 py-1.5 text-[13.5px] text-ink focus:outline-none focus:ring-1 focus:ring-neuron-violet"
+          className="bg-base text-ink focus:ring-neuron-violet mt-1 w-full rounded-lg px-2.5 py-1.5 text-[13.5px] focus:ring-1 focus:outline-none"
         />
       </label>
 
       <div className="mt-3">
-        <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+        <span className="text-ink-dim text-[11px] font-medium tracking-[0.1em] uppercase">
           {strings.colour}
         </span>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -878,10 +931,10 @@ function GalaxySettings({
 
       <label className="mt-3 block">
         <span className="flex items-baseline justify-between">
-          <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+          <span className="text-ink-dim text-[11px] font-medium tracking-[0.1em] uppercase">
             {strings.glow}
           </span>
-          <span className="font-mono text-[10.5px] tabular-nums text-ink-dim">
+          <span className="text-ink-dim font-mono text-[10.5px] tabular-nums">
             {(galaxy.glow ?? 1).toFixed(2)}
           </span>
         </span>
@@ -892,29 +945,29 @@ function GalaxySettings({
           step={0.05}
           value={galaxy.glow ?? 1}
           onChange={(event) => onUpdate({ glow: Number(event.target.value) })}
-          className="mt-1 h-1 w-full cursor-pointer appearance-none rounded-full bg-overlay accent-neuron-violet"
+          className="bg-overlay accent-neuron-violet mt-1 h-1 w-full cursor-pointer appearance-none rounded-full"
         />
       </label>
 
       <div className="mt-3 flex items-center justify-between">
-        <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+        <span className="text-ink-dim text-[11px] font-medium tracking-[0.1em] uppercase">
           {strings.core}
         </span>
-        <span className="text-[12.5px] text-ink-soft">{coreNames[coreOf(galaxy)]}</span>
+        <span className="text-ink-soft text-[12.5px]">{coreNames[coreOf(galaxy)]}</span>
       </div>
 
       <div className="mt-3 flex items-center gap-2">
         <button
           type="button"
           onClick={onClose}
-          className="flex-1 rounded-lg bg-raised py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-overlay"
+          className="bg-raised text-ink hover:bg-overlay flex-1 rounded-lg py-1.5 text-[12.5px] font-medium transition-colors"
         >
           {strings.done}
         </button>
         <button
           type="button"
           onClick={onDelete}
-          className="rounded-lg px-3 py-1.5 text-[12.5px] font-medium text-danger transition-colors hover:bg-danger/10"
+          className="text-danger hover:bg-danger/10 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors"
         >
           {strings.deleteGalaxy}
         </button>
@@ -943,12 +996,13 @@ function NoteEditor({
   note: Note;
   galaxies: Galaxy[];
   onBack: () => void;
-  onChange: (patch: { title?: string; contentText?: string }) => void;
+  onChange: (patch: { title?: string; contentText?: string; isPinned?: boolean }) => void;
   onDelete: () => void;
   onMove: (galaxyId: string | null) => void;
   onStyle: (patch: { color?: string; intensity?: number }) => void;
 }) {
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const [moving, setMoving] = useState(false);
   const [styling, setStyling] = useState(false);
   const formatDate = useDateFormatter(locale);
@@ -963,6 +1017,22 @@ function NoteEditor({
   const words = (note.contentText ?? '').trim().split(/\s+/).filter(Boolean).length;
   const galaxy = galaxies.find((candidate) => candidate.id === note.galaxyId) ?? null;
 
+  const insert = (before: string, after = '', fallback = '') => {
+    const element = bodyRef.current;
+    if (!element) return;
+    const value = note.contentText ?? '';
+    const start = element.selectionStart;
+    const end = element.selectionEnd;
+    const selected = value.slice(start, end) || fallback;
+    onChange({
+      contentText: `${value.slice(0, start)}${before}${selected}${after}${value.slice(end)}`,
+    });
+    requestAnimationFrame(() => {
+      element.focus();
+      element.setSelectionRange(start + before.length, start + before.length + selected.length);
+    });
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PanelHeader onBack={onBack} backLabel={strings.back}>
@@ -970,7 +1040,7 @@ function NoteEditor({
           type="button"
           onClick={() => setMoving((open) => !open)}
           aria-expanded={moving}
-          className="flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] uppercase tracking-[0.12em] text-ink-dim transition-colors hover:bg-raised hover:text-ink"
+          className="text-ink-dim hover:bg-raised hover:text-ink flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] tracking-[0.12em] uppercase transition-colors"
         >
           <span
             className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -992,10 +1062,24 @@ function NoteEditor({
 
         <button
           type="button"
+          onClick={() => onChange({ isPinned: !note.isPinned })}
+          aria-label={note.isPinned ? strings.unpin : strings.pin}
+          aria-pressed={note.isPinned}
+          className={`hover:bg-raised ml-auto rounded-lg p-1.5 transition-colors ${
+            note.isPinned ? 'text-neuron-violet' : 'text-ink-dim hover:text-ink'
+          }`}
+        >
+          <span className="text-[11px] font-medium">
+            {note.isPinned ? strings.unpin : strings.pin}
+          </span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setStyling((open) => !open)}
           aria-expanded={styling}
           aria-label={strings.style}
-          className={`ml-auto rounded-lg p-1.5 transition-colors hover:bg-raised ${
+          className={`hover:bg-raised rounded-lg p-1.5 transition-colors ${
             styling ? 'bg-raised text-ink' : 'text-ink-dim hover:text-ink'
           }`}
         >
@@ -1008,7 +1092,7 @@ function NoteEditor({
         <button
           type="button"
           onClick={onDelete}
-          className="rounded-lg p-1.5 text-ink-dim transition-colors hover:bg-raised hover:text-danger"
+          className="text-ink-dim hover:bg-raised hover:text-danger rounded-lg p-1.5 transition-colors"
           aria-label={strings.deleteNote}
         >
           <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
@@ -1025,8 +1109,8 @@ function NoteEditor({
       </PanelHeader>
 
       {moving ? (
-        <div className="border-y border-line bg-raised/40 px-2 py-2">
-          <p className="px-1.5 pb-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+        <div className="border-line bg-raised/40 border-y px-2 py-2">
+          <p className="text-ink-dim px-1.5 pb-1.5 text-[11px] font-medium tracking-[0.1em] uppercase">
             {strings.moveToGalaxy}
           </p>
           <div className="max-h-48 overflow-y-auto">
@@ -1040,7 +1124,7 @@ function NoteEditor({
                     onMove(candidate.id);
                     setMoving(false);
                   }}
-                  className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-overlay ${
+                  className={`hover:bg-overlay flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors ${
                     candidate.id === note.galaxyId ? 'text-ink' : 'text-ink-soft'
                   }`}
                 >
@@ -1065,7 +1149,7 @@ function NoteEditor({
       ) : null}
 
       {styling ? (
-        <div className="border-y border-line bg-raised/40 px-3 py-3">
+        <div className="border-line bg-raised/40 border-y px-3 py-3">
           {/*
             Colour and brightness, and deliberately not shape.
             
@@ -1076,7 +1160,7 @@ function NoteEditor({
             is the note's card accent and the connections drawn from it, which
             is a real and visible choice.
           */}
-          <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+          <span className="text-ink-dim text-[11px] font-medium tracking-[0.1em] uppercase">
             {strings.colour}
           </span>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1101,10 +1185,10 @@ function NoteEditor({
 
           <label className="mt-3 block">
             <span className="flex items-baseline justify-between">
-              <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-dim">
+              <span className="text-ink-dim text-[11px] font-medium tracking-[0.1em] uppercase">
                 {strings.brightness}
               </span>
-              <span className="font-mono text-[10.5px] tabular-nums text-ink-dim">
+              <span className="text-ink-dim font-mono text-[10.5px] tabular-nums">
                 {note.style.intensity.toFixed(1)}
               </span>
             </span>
@@ -1122,14 +1206,14 @@ function NoteEditor({
               step={0.1}
               value={note.style.intensity}
               onChange={(event) => onStyle({ intensity: Number(event.target.value) })}
-              className="mt-1 h-1 w-full cursor-pointer appearance-none rounded-full bg-overlay accent-neuron-violet"
+              className="bg-overlay accent-neuron-violet mt-1 h-1 w-full cursor-pointer appearance-none rounded-full"
             />
           </label>
 
           <button
             type="button"
             onClick={() => setStyling(false)}
-            className="mt-3 w-full rounded-lg bg-raised py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-overlay"
+            className="bg-raised text-ink hover:bg-overlay mt-3 w-full rounded-lg py-1.5 text-[12.5px] font-medium transition-colors"
           >
             {strings.done}
           </button>
@@ -1137,7 +1221,7 @@ function NoteEditor({
       ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
-        <p className="pb-2 text-[11.5px] text-ink-dim">{formatDate(note.updatedAt)}</p>
+        <p className="text-ink-dim pb-2 text-[11.5px]">{formatDate(note.updatedAt)}</p>
 
         {/*
           A textarea rather than an input, so a long title wraps instead of
@@ -1150,7 +1234,7 @@ function NoteEditor({
           onChange={(event) => onChange({ title: event.target.value })}
           placeholder={strings.titlePlaceholder}
           rows={1}
-          className="w-full resize-none bg-transparent text-[19px] font-semibold leading-snug tracking-[-0.015em] text-ink placeholder:text-ink-dim focus:outline-none"
+          className="text-ink placeholder:text-ink-dim w-full resize-none bg-transparent text-[19px] leading-snug font-semibold tracking-[-0.015em] focus:outline-none"
           onInput={(event) => {
             const el = event.currentTarget;
             el.style.height = 'auto';
@@ -1158,20 +1242,80 @@ function NoteEditor({
           }}
         />
 
-        <div className="my-3 h-px bg-line" />
+        <div className="bg-line my-3 h-px" />
+
+        {note.reminder ? (
+          <div className="border-neuron-cyan/25 bg-neuron-cyan/8 text-ink-soft mb-3 rounded-xl border px-3 py-2 text-[12px]">
+            <span className="text-neuron-cyan mr-2" aria-hidden="true">
+              ✦
+            </span>
+            <span>
+              {new Intl.DateTimeFormat(locale, {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }).format(new Date(note.reminder.dueAt))}
+            </span>
+            <span className="text-ink-dim ml-2">
+              {note.reminderState?.lastFiredAt ? 'Event fired' : 'Cosmic event scheduled'}
+            </span>
+          </div>
+        ) : null}
+
+        <div className="border-line mb-3 flex flex-wrap gap-1.5 border-b pb-3" role="toolbar">
+          <EditorTool label="Bold" onClick={() => insert('**', '**', 'bold')} />
+          <EditorTool label="Italic" onClick={() => insert('_', '_', 'italic')} />
+          <EditorTool label="Bullet" onClick={() => insert('- ', '', 'item')} />
+          <EditorTool label="Numbered" onClick={() => insert('1. ', '', 'item')} />
+          <EditorTool label="To-do" onClick={() => insert('- [ ] ', '', 'task')} />
+          <EditorTool label="Link" onClick={() => insert('[', '](https://)', 'link')} />
+          <EditorTool label="Drawing" onClick={() => insert('\n[Drawing]\n')} />
+          <EditorTool label="Voice" onClick={() => insert('\n[Voice note]\n')} />
+          <EditorTool label="Grid" onClick={() => insert('\n|  |  |\n|--|--|\n|  |  |\n')} />
+          <EditorTool
+            label="Table"
+            onClick={() => insert('\n| Column | Column |\n|---|---|\n|  |  |\n')}
+          />
+          <EditorTool label="Pen" onClick={() => insert('==', '==', 'highlight')} />
+          <EditorTool label="Reminder" onClick={() => insert('\n[Reminder: ]\n')} />
+          <label className="border-line text-ink-soft hover:bg-raised hover:text-ink cursor-pointer rounded-lg border px-2.5 py-1.5 text-[11.5px] transition-colors">
+            Image
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) insert(`\n![${file.name}](local://${file.name})\n`);
+              }}
+            />
+          </label>
+        </div>
 
         <textarea
+          ref={bodyRef}
           value={note.contentText ?? ''}
           onChange={(event) => onChange({ contentText: event.target.value })}
           placeholder={strings.bodyPlaceholder}
-          className="min-h-[40vh] w-full flex-1 resize-none bg-transparent text-[14.5px] leading-[1.7] text-ink-soft placeholder:text-ink-dim focus:outline-none"
+          className="text-ink-soft placeholder:text-ink-dim min-h-[40vh] w-full flex-1 resize-none bg-transparent text-[14.5px] leading-[1.7] focus:outline-none"
         />
       </div>
 
-      <footer className="border-t border-line px-4 py-2.5 text-[11px] text-ink-dim">
+      <footer className="border-line text-ink-dim border-t px-4 py-2.5 text-[11px]">
         {fill(strings.wordCountTemplate, { count: words })}
       </footer>
     </div>
+  );
+}
+
+function EditorTool({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="border-line text-ink-soft hover:bg-raised hover:text-ink rounded-lg border px-2.5 py-1.5 text-[11.5px] transition-colors"
+    >
+      {label}
+    </button>
   );
 }
 

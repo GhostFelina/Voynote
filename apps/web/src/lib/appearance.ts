@@ -47,7 +47,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * is a small cost; an invisible black hole that no amount of reloading fixes is
  * not a small cost.
  */
-const PREFIX = 'voynote.appearance.v2.';
+const PREFIX = 'voynote.appearance.v3.';
 
 /**
  * `T` is `object` rather than `Record<string, string | number | boolean | null>`

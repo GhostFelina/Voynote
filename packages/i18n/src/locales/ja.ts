@@ -130,10 +130,13 @@ const ja: Messages = {
 
     featureExportTitle: '囲い込みません',
     featureExportBody:
-      'どのボードも Markdown、PDF、あるいは仕様を公開した `.voynote` バンドルとして書き出せます。他社がインポーターを実装できる程度には、きちんと文書化してあります。',    chapterAgeTitle: 'ノートは冷めていく',
-    chapterAgeBody: '触れられない時間が長いほど、そのノートの星は恒星の系列を下っていきます。白から琥珀、橙、そして膨れ上がった赤色巨星へ。バッジも並べ替えも催促もありません。考えるのをやめた場所が、ただ冷たく見えるだけです。',
+      'どのボードも Markdown、PDF、あるいは仕様を公開した `.voynote` バンドルとして書き出せます。他社がインポーターを実装できる程度には、きちんと文書化してあります。',
+    chapterAgeTitle: 'ノートは冷めていく',
+    chapterAgeBody:
+      '触れられない時間が長いほど、そのノートの星は恒星の系列を下っていきます。白から琥珀、橙、そして膨れ上がった赤色巨星へ。バッジも並べ替えも催促もありません。考えるのをやめた場所が、ただ冷たく見えるだけです。',
     chapterTrashTitle: '削除は場所である',
-    chapterTrashBody: '銀河のはるか外側にブラックホールがあります。ノートをドラッグして落とせば、のみ込まれます。本当に消えるわけではなく、空にするまで「のみ込まれた」の中で待っています。取り消せるからこそ、この操作は気持ちいいのです。',
+    chapterTrashBody:
+      '銀河のはるか外側にブラックホールがあります。ノートをドラッグして落とせば、のみ込まれます。本当に消えるわけではなく、空にするまで「のみ込まれた」の中で待っています。取り消せるからこそ、この操作は気持ちいいのです。',
 
     ageFresh: '今日書いた',
     ageCold: '一年触れていない',
@@ -197,8 +200,7 @@ const ja: Messages = {
     emptyBody:
       'ボードは 1 枚のキャンバスです。1 つのプロジェクト、1 冊の本、1 つの問題。まずは最初の 1 枚を。',
     deleteTitle: '「{title}」を削除しますか？',
-    deleteBody:
-      'ボードと {count} 件のノートをゴミ箱に移動します。30 日以内なら元に戻せます。',
+    deleteBody: 'ボードと {count} 件のノートをゴミ箱に移動します。30 日以内なら元に戻せます。',
     duplicateSuffix: '{title}（コピー）',
     lastEdited: '{when}に編集',
     noteCount_one: 'ノート {count} 件',
@@ -276,7 +278,8 @@ const ja: Messages = {
     deleteBody: 'ノートは残ります。消えるのは、あいだのつながりだけです。',
     selfLoop: 'ノートを自分自身に接続することはできません。',
     duplicate: 'このノートどうしはすでにつながっています。',
-    cycleWarning: 'これで輪が閉じます。それ自体は問題ありませんが、意図したものか確認してください。',
+    cycleWarning:
+      'これで輪が閉じます。それ自体は問題ありませんが、意図したものか確認してください。',
   },
 
   canvas: {
@@ -439,8 +442,7 @@ const ja: Messages = {
     notificationBody: '{when}に書き留めたものです。手をつけられましたか？',
     notificationAction: 'ノートを開く',
     permissionTitle: '通知を許可しますか？',
-    permissionBody:
-      '期限をつけたノートを追いかけるために、Voynote には通知の許可が必要です。',
+    permissionBody: '期限をつけたノートを追いかけるために、Voynote には通知の許可が必要です。',
     permissionDenied:
       '通知がブロックされています。リマインダーはアプリ内には表示されますが、ロック画面には出ません。',
   },
@@ -453,7 +455,8 @@ const ja: Messages = {
     passphraseConfirm: 'パスワードをもう一度',
     hint: 'ヒント',
     hintPlaceholder: '自分だけが分かる何か',
-    hintNotice: 'ヒントは暗号化されずに保存されます。パスワードそのものは絶対に書かないでください。',
+    hintNotice:
+      'ヒントは暗号化されずに保存されます。パスワードそのものは絶対に書かないでください。',
     unlockTitle: 'このノートはロックされています',
     unlockSubtitle: '読むにはパスワードを入力してください。',
     hintLabel: 'ヒント: {hint}',
@@ -482,8 +485,7 @@ const ja: Messages = {
     themeOled: 'OLED ブラック',
     themeDark: 'ダーク',
     themeLight: 'ライト',
-    themeOledHint:
-      '真っ黒——OLED 画面では消費電力を抑えられ、天体の輝きがより際立ちます。',
+    themeOledHint: '真っ黒——OLED 画面では消費電力を抑えられ、天体の輝きがより際立ちます。',
     reduceMotion: '動きを減らす',
     reduceMotionHint: '漂う背景と接続のアニメーションをオフにします。',
     language: '言語',
@@ -510,8 +512,7 @@ const ja: Messages = {
     deleteAccountHint: 'アカウントと、その中身をすべて完全に消去します。',
     deleteAccountConfirm: '確認のため {word} と入力してください',
     deleteAccountWord: 'DELETE',
-    deleteAccountWarning:
-      'すべて消えます。ボード、ノート、接続、添付ファイル。元には戻せません。',
+    deleteAccountWarning: 'すべて消えます。ボード、ノート、接続、添付ファイル。元には戻せません。',
     about: 'このアプリについて',
     shortcuts: 'キーボードショートカット',
     support: 'サポート',
@@ -565,8 +566,7 @@ const ja: Messages = {
     genericTitle: '問題が発生しました',
     genericBody: 'うまくいきませんでした。もう一度試すとたいてい直ります。',
     networkTitle: '接続がありません',
-    networkBody:
-      '変更はこの端末に保存されています。オンラインに戻り次第、同期されます。',
+    networkBody: '変更はこの端末に保存されています。オンラインに戻り次第、同期されます。',
     notFoundTitle: 'ここにはありません',
     notFoundBody: 'このページまたはボードは存在しないか、アクセス権がなくなっています。',
     unauthorizedTitle: '続けるにはログインしてください',
@@ -587,7 +587,8 @@ const ja: Messages = {
 
   onboarding: {
     step1Title: 'ノートは天体です',
-    step1Body: 'キャンバスをダブルクリックして、なにになるかを選びます。好きな場所へドラッグしてください。',
+    step1Body:
+      'キャンバスをダブルクリックして、なにになるかを選びます。好きな場所へドラッグしてください。',
     step2Title: '大事なのは接続です',
     step2Body:
       'ノートの端から別のノートへドラッグします。関係に意味があるなら、名前をつけましょう。',
@@ -595,8 +596,7 @@ const ja: Messages = {
     step3Body:
       '縮小すると、ノートは地図になります。密度の高いところが、あなたの思考のある場所です。',
     step4Title: 'どこへでもついてきます',
-    step4Body:
-      'すべてスマートフォンと同期します。持ち歩きたくなったら、アプリを入れてください。',
+    step4Body: 'すべてスマートフォンと同期します。持ち歩きたくなったら、アプリを入れてください。',
     skip: 'スキップ',
     finish: '書きはじめる',
   },

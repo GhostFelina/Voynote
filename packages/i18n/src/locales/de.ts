@@ -128,10 +128,13 @@ const de: Messages = {
 
     featureExportTitle: 'Nie eingesperrt',
     featureExportBody:
-      'Exportiere jedes Board nach Markdown, PDF oder als offenes `.voynote`-Bundle — gut genug dokumentiert, dass jemand anders einen Importer dafür schreiben könnte. Gehen ist immer möglich.',    chapterAgeTitle: 'Ihre Notizen kühlen aus',
-    chapterAgeBody: 'Je länger eine Notiz unberührt bleibt, desto weiter rutscht ihr Stern die Sternfolge hinab — weiß, bernstein, orange und schließlich ein aufgeblähter Roter Riese. Kein Abzeichen, keine Sortierung, kein Mahnen. Das Board wirkt einfach kalt, wo Sie aufgehört haben zu denken.',
+      'Exportiere jedes Board nach Markdown, PDF oder als offenes `.voynote`-Bundle — gut genug dokumentiert, dass jemand anders einen Importer dafür schreiben könnte. Gehen ist immer möglich.',
+    chapterAgeTitle: 'Ihre Notizen kühlen aus',
+    chapterAgeBody:
+      'Je länger eine Notiz unberührt bleibt, desto weiter rutscht ihr Stern die Sternfolge hinab — weiß, bernstein, orange und schließlich ein aufgeblähter Roter Riese. Kein Abzeichen, keine Sortierung, kein Mahnen. Das Board wirkt einfach kalt, wo Sie aufgehört haben zu denken.',
     chapterTrashTitle: 'Löschen ist ein Ort',
-    chapterTrashBody: 'Weit jenseits der Galaxien liegt ein Schwarzes Loch. Ziehen Sie eine Notiz hinein, und sie wird verschluckt. Wirklich weg ist nichts — sie wartet unter „Verschluckt“, bis Sie leeren — und die Geste macht nur deshalb so viel Freude, weil sie umkehrbar ist.',
+    chapterTrashBody:
+      'Weit jenseits der Galaxien liegt ein Schwarzes Loch. Ziehen Sie eine Notiz hinein, und sie wird verschluckt. Wirklich weg ist nichts — sie wartet unter „Verschluckt“, bis Sie leeren — und die Geste macht nur deshalb so viel Freude, weil sie umkehrbar ist.',
 
     ageFresh: 'Heute geschrieben',
     ageCold: 'Ein Jahr unberührt',
@@ -209,8 +212,7 @@ const de: Messages = {
     backgroundDots: 'Punkte',
     backgroundNebula: 'Nebel',
     physics: 'Lebendiges Layout',
-    physicsHint:
-      'Lass verbundene Notizen einander anziehen und unverbundene auseinanderdriften.',
+    physicsHint: 'Lass verbundene Notizen einander anziehen und unverbundene auseinanderdriften.',
     snapToGrid: 'Am Raster ausrichten',
     accentColor: 'Akzentfarbe',
   },
@@ -277,8 +279,7 @@ const de: Messages = {
     deleteBody: 'Die Notizen bleiben; nur die Verbindung dazwischen verschwindet.',
     selfLoop: 'Eine Notiz kann sich nicht mit sich selbst verbinden.',
     duplicate: 'Diese Notizen sind bereits verbunden.',
-    cycleWarning:
-      'Das schließt einen Kreis. Das ist erlaubt — wir fragen nur, ob es Absicht war.',
+    cycleWarning: 'Das schließt einen Kreis. Das ist erlaubt — wir fragen nur, ob es Absicht war.',
   },
 
   canvas: {
@@ -419,7 +420,8 @@ const de: Messages = {
     intervalDays_one: '{count} Tag',
     intervalDays_other: '{count} Tage',
     escalate: 'Immer eindringlicher werden',
-    escalateHint: 'Jedes Mal, wenn du sie ignorierst, wird der Abstand kürzer — bis auf fünf Minuten.',
+    escalateHint:
+      'Jedes Mal, wenn du sie ignorierst, wird der Abstand kürzer — bis auf fünf Minuten.',
     quietHours: 'Ruhezeiten',
     quietHoursHint: 'Zwischen diesen Zeiten meldet sich nichts.',
     quietFrom: 'Von',
@@ -525,8 +527,7 @@ const de: Messages = {
     private: 'Privat',
     privateHint: 'Nur du kannst das öffnen.',
     link: 'Jeder mit dem Link',
-    linkHint:
-      'Nur lesen. Der Link ist nicht erratbar und du kannst ihn jederzeit zurückziehen.',
+    linkHint: 'Nur lesen. Der Link ist nicht erratbar und du kannst ihn jederzeit zurückziehen.',
     public: 'Öffentlich',
     publicHint: 'Wird gelistet und kann von Suchmaschinen indexiert werden.',
     copyLink: 'Link kopieren',
@@ -590,12 +591,12 @@ const de: Messages = {
 
   onboarding: {
     step1Title: 'Notizen sind Welten',
-    step1Body: 'Doppelklick auf die Leinwand, dann wähle, was daraus wird. Zieh sie hin, wo du willst.',
+    step1Body:
+      'Doppelklick auf die Leinwand, dann wähle, was daraus wird. Zieh sie hin, wo du willst.',
     step2Title: 'Die Verbindungen sind der Punkt',
     step2Body: 'Zieh vom Rand einer Notiz zu einer anderen. Benenne sie, wenn die Beziehung zählt.',
     step3Title: 'Zoom raus, um die Form zu sehen',
-    step3Body:
-      'Weiter weg werden deine Notizen zur Karte. Wo es dicht wird, sitzt dein Denken.',
+    step3Body: 'Weiter weg werden deine Notizen zur Karte. Wo es dicht wird, sitzt dein Denken.',
     step4Title: 'Es folgt dir',
     step4Body:
       'Alles synchronisiert sich mit deinem Handy. Installier die App, wenn du sie in der Tasche willst.',
@@ -604,8 +605,7 @@ const de: Messages = {
   },
 
   a11y: {
-    canvasLabel:
-      'Notiz-Leinwand. Mit den Pfeiltasten verschieben, mit Plus und Minus zoomen.',
+    canvasLabel: 'Notiz-Leinwand. Mit den Pfeiltasten verschieben, mit Plus und Minus zoomen.',
     nodeLabel: 'Notiz: {title}. {connections} Verbindungen.',
     edgeLabel: 'Verbindung von {source} nach {target}.',
     closeDialog: 'Dialog schließen',

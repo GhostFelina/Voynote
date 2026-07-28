@@ -37,16 +37,6 @@ import { NeuralCanvas } from './neural-canvas';
  * to pan a canvas is a well-known way to make people leave.
  */
 
-/** Seconds per full cycle. Coprime, so the path does not visibly loop. */
-const DRIFT_X_PERIOD = 47;
-const DRIFT_Y_PERIOD = 71;
-const ZOOM_PERIOD = 103;
-
-/** Drift amplitude as a fraction of the framed board's size. */
-const DRIFT_AMPLITUDE = 0.055;
-/** Zoom breathes by this fraction either side of the framing zoom. */
-const ZOOM_AMPLITUDE = 0.07;
-
 export function HeroBoard({ className }: { className?: string }) {
   const engine = useRef<CanvasEngine | null>(null);
   const [ready, setReady] = useState(false);
@@ -61,7 +51,9 @@ export function HeroBoard({ className }: { className?: string }) {
       accentColor: '#7C5CFF',
       physicsEnabled: false,
       snapToGrid: false,
-      neuralActivity: true,
+      neuralActivity: false,
+      linkStrength: 0,
+      axonStrength: 0,
     }),
     [],
   );
@@ -106,9 +98,11 @@ export function HeroBoard({ className }: { className?: string }) {
       attempts++;
 
       if (instance && instance.viewport.width > 0 && instance.viewport.height > 0) {
-        // The whole universe, hole included. The hero's job is to establish
-        // the scale of the thing before any of its contents.
-        instance.fitToUniverse(false);
+        // Frame the authored regions closely. The black hole has its own
+        // chapter; including it here made the knowledge map tiny and empty.
+        instance.fitToGalaxies(false);
+        instance.viewport.zoom *= 1.35;
+        instance.invalidate();
         framed.current = true;
         return;
       }
@@ -119,57 +113,6 @@ export function HeroBoard({ className }: { className?: string }) {
     };
 
     handle = requestAnimationFrame(attempt);
-    return () => cancelAnimationFrame(handle);
-  }, [ready]);
-
-  /* ---------------------------------------------------------------- */
-  /* Camera drift                                                      */
-  /* ---------------------------------------------------------------- */
-
-  useEffect(() => {
-    if (!ready) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-    let handle = 0;
-    let start = 0;
-    /** The framing the drift oscillates around, captured once it settles. */
-    let anchor: { x: number; y: number; zoom: number } | null = null;
-
-    const tick = (timestamp: number) => {
-      const instance = engine.current;
-      if (!instance) {
-        handle = requestAnimationFrame(tick);
-        return;
-      }
-
-      // Wait for the framing to land before capturing the anchor. Capturing
-      // early would leave the drift oscillating around the unframed viewport,
-      // and the board would sit off-centre and over-zoomed for good.
-      if (!framed.current) {
-        handle = requestAnimationFrame(tick);
-        return;
-      }
-
-      if (start === 0) start = timestamp;
-      const elapsed = (timestamp - start) / 1000;
-
-      if (!anchor) anchor = { ...instance.viewport.toJSON() };
-
-      const span = instance.viewport.width / anchor.zoom;
-
-      instance.viewport.x =
-        anchor.x + Math.sin((elapsed / DRIFT_X_PERIOD) * Math.PI * 2) * span * DRIFT_AMPLITUDE;
-      instance.viewport.y =
-        anchor.y +
-        Math.cos((elapsed / DRIFT_Y_PERIOD) * Math.PI * 2) * span * DRIFT_AMPLITUDE * 0.6;
-      instance.viewport.zoom =
-        anchor.zoom * (1 + Math.sin((elapsed / ZOOM_PERIOD) * Math.PI * 2) * ZOOM_AMPLITUDE);
-
-      instance.invalidate();
-      handle = requestAnimationFrame(tick);
-    };
-
-    handle = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(handle);
   }, [ready]);
 

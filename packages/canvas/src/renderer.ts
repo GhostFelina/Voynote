@@ -660,11 +660,7 @@ export class NeuralRenderer {
    *
    * Frozen entirely under reduced motion.
    */
-  private drawNebula(
-    ctx: CanvasRenderingContext2D,
-    viewport: Viewport,
-    opts: RenderOptions,
-  ): void {
+  private drawNebula(ctx: CanvasRenderingContext2D, viewport: Viewport, opts: RenderOptions): void {
     this.ensureNebulaSprites(opts.accentColor);
     if (this.nebulaSprites.length < 2) return;
 
@@ -677,13 +673,7 @@ export class NeuralRenderer {
     const stale = opts.time * 1000 - this.nebulaBufferTime > REFRESH_MS;
 
     if (this.nebulaBuffer && !stale) {
-      ctx.drawImage(
-        this.nebulaBuffer as CanvasImageSource,
-        0,
-        0,
-        this.cssWidth,
-        this.cssHeight,
-      );
+      ctx.drawImage(this.nebulaBuffer as CanvasImageSource, 0, 0, this.cssWidth, this.cssHeight);
       this.stats.drawCalls++;
       return;
     }
@@ -691,13 +681,7 @@ export class NeuralRenderer {
     this.composeNebula(opts);
     if (this.nebulaBuffer) {
       this.nebulaBufferTime = opts.time * 1000;
-      ctx.drawImage(
-        this.nebulaBuffer as CanvasImageSource,
-        0,
-        0,
-        this.cssWidth,
-        this.cssHeight,
-      );
+      ctx.drawImage(this.nebulaBuffer as CanvasImageSource, 0, 0, this.cssWidth, this.cssHeight);
       this.stats.drawCalls++;
     }
 
@@ -946,12 +930,7 @@ export class NeuralRenderer {
 
         // Stellar classes: mostly white, a cool blue minority, a warm one.
         const temperature = random();
-        const tint =
-          temperature < 0.14
-            ? '#BFD4FF'
-            : temperature > 0.9
-              ? '#FFD3A8'
-              : '#FFFFFF';
+        const tint = temperature < 0.14 ? '#BFD4FF' : temperature > 0.9 ? '#FFD3A8' : '#FFFFFF';
 
         sctx.fillStyle = rgba(tint, alpha);
 
@@ -979,7 +958,11 @@ export class NeuralRenderer {
     const bw = Math.max(1, Math.round(this.cssWidth / 2));
     const bh = Math.max(1, Math.round(this.cssHeight / 2));
 
-    if (!this.nebulaBuffer || this.nebulaBufferSize.width !== bw || this.nebulaBufferSize.height !== bh) {
+    if (
+      !this.nebulaBuffer ||
+      this.nebulaBufferSize.width !== bw ||
+      this.nebulaBufferSize.height !== bh
+    ) {
       this.nebulaBuffer = this.createSurface(1);
       this.nebulaBuffer.width = bw;
       this.nebulaBuffer.height = bh;
@@ -1135,8 +1118,7 @@ export class NeuralRenderer {
         const breath =
           opts.reduceMotion || this.palette.model === 'ink'
             ? 1
-            : 0.82 +
-              0.28 * Math.sin(opts.time * (0.16 + (seed % 90) / 640) + (seed % 628) / 100);
+            : 0.82 + 0.28 * Math.sin(opts.time * (0.16 + (seed % 90) / 640) + (seed % 628) / 100);
 
         // **Rotation.** Galaxies turn. This is the single change that makes the
         // field read as a living system rather than as wallpaper — and because
@@ -1177,7 +1159,6 @@ export class NeuralRenderer {
         ctx.setLineDash([]);
         this.stats.drawCalls++;
       }
-
     }
 
     ctx.restore();
@@ -1731,7 +1712,10 @@ export class NeuralRenderer {
     const disc = ctx.createRadialGradient(0, 0, 0, 0, 0, half);
     disc.addColorStop(0, 'rgba(255,242,212,0.34)');
     disc.addColorStop(0.14, 'rgba(255,230,190,0.2)');
-    disc.addColorStop(0.34, `rgba(${Math.min(255, r + 80)},${Math.min(255, g + 76)},${Math.min(255, b + 64)},0.1)`);
+    disc.addColorStop(
+      0.34,
+      `rgba(${Math.min(255, r + 80)},${Math.min(255, g + 76)},${Math.min(255, b + 64)},0.1)`,
+    );
     disc.addColorStop(0.66, `rgba(${r},${g},${b},0.045)`);
     disc.addColorStop(1, `rgba(${r},${g},${b},0)`);
     ctx.fillStyle = disc;
@@ -1764,13 +1748,7 @@ export class NeuralRenderer {
         // Young blue stars dominate the arms; a warm minority keeps it from
         // going uniformly cyan.
         const blue = random() > 0.24;
-        stamp(
-          x,
-          y,
-          size,
-          blue ? '#C4DCFF' : '#FFD9A8',
-          0.05 * falloff,
-        );
+        stamp(x, y, size, blue ? '#C4DCFF' : '#FFD9A8', 0.05 * falloff);
       }
     }
 
@@ -2217,6 +2195,15 @@ export class NeuralRenderer {
     viewport: Viewport,
     opts: RenderOptions,
   ): void {
+    // Zero is a real off switch, not merely a transparent main stroke. Without
+    // this guard the glow, arrowheads and animated particles continued to draw
+    // even when the user had disabled connections.
+    if (opts.linkStrength <= 0) {
+      this.edgeBatches.clear();
+      this.stats.visibleEdges = 0;
+      return;
+    }
+
     const view = viewport.visibleRect(400);
     const zoom = viewport.zoom;
 
@@ -2396,7 +2383,7 @@ export class NeuralRenderer {
       ctx.globalCompositeOperation = this.palette.additive;
       ctx.fillStyle = rgba(edge.color, 0.9);
       for (let i = 0; i < 3; i++) {
-        const t = ((opts.time * 0.35 + i / 3) % 1 + 1) % 1;
+        const t = (((opts.time * 0.35 + i / 3) % 1) + 1) % 1;
         const p = bezierPoint(from, c1, c2, to, t);
         ctx.beginPath();
         ctx.arc(p.x, p.y, 2.4 * scale, 0, Math.PI * 2);
@@ -2450,14 +2437,8 @@ export class NeuralRenderer {
     ctx.fillStyle = rgba(color, 0.85);
     ctx.beginPath();
     ctx.moveTo(to.x, to.y);
-    ctx.lineTo(
-      to.x - length * Math.cos(angle - spread),
-      to.y - length * Math.sin(angle - spread),
-    );
-    ctx.lineTo(
-      to.x - length * Math.cos(angle + spread),
-      to.y - length * Math.sin(angle + spread),
-    );
+    ctx.lineTo(to.x - length * Math.cos(angle - spread), to.y - length * Math.sin(angle - spread));
+    ctx.lineTo(to.x - length * Math.cos(angle + spread), to.y - length * Math.sin(angle + spread));
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -2513,7 +2494,7 @@ export class NeuralRenderer {
         // pulsing in unison.
         const period = 2.2 + (seed % 320) / 100;
         const offset = ((seed >>> 9) % 1000) / 1000;
-        const cycle = ((time / period + offset) % 1 + 1) % 1;
+        const cycle = (((time / period + offset) % 1) + 1) % 1;
 
         // Each synapse is quiet for most of its cycle. A board where every
         // connection is always firing reads as a screensaver.
@@ -2758,7 +2739,7 @@ export class NeuralRenderer {
       const seed = hashString(`${link.a}:${link.b}`);
       const period = 3.4 + (seed % 260) / 100;
       const offset = ((seed >>> 7) % 1000) / 1000;
-      const cycle = ((time / period + offset) % 1 + 1) % 1;
+      const cycle = (((time / period + offset) % 1) + 1) % 1;
       if (cycle > 0.55) continue;
 
       const t = cycle / 0.55;
@@ -2773,7 +2754,7 @@ export class NeuralRenderer {
 
         ctx.fillStyle = rgba(seed % 2 === 0 ? fromPaint : toPaint, 0.6 * fade * falloff * k);
         ctx.beginPath();
-        ctx.arc(point.x, point.y, (thickness * 1.8 - i * thickness * 0.28), 0, Math.PI * 2);
+        ctx.arc(point.x, point.y, thickness * 1.8 - i * thickness * 0.28, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -2829,11 +2810,7 @@ export class NeuralRenderer {
    * about that is decoration; it is the only place the interface reports
    * neglect.
    */
-  private drawStars(
-    ctx: CanvasRenderingContext2D,
-    viewport: Viewport,
-    opts: RenderOptions,
-  ): void {
+  private drawStars(ctx: CanvasRenderingContext2D, viewport: Viewport, opts: RenderOptions): void {
     const zoom = viewport.zoom;
     const ink = this.palette.model === 'ink';
 
@@ -2875,10 +2852,7 @@ export class NeuralRenderer {
       );
       if (resolve >= 1) continue;
 
-      const centre = viewport.toScreen(
-        node.x + node.width / 2,
-        node.y + node.height / 2,
-      );
+      const centre = viewport.toScreen(node.x + node.width / 2, node.y + node.height / 2);
 
       /*
        * Size, in screen pixels.
@@ -3022,11 +2996,7 @@ export class NeuralRenderer {
    * have. Notes with no galaxy are lit from the upper left, which is where
    * every illustrated sphere since the Renaissance has been lit from.
    */
-  private drawBodies(
-    ctx: CanvasRenderingContext2D,
-    viewport: Viewport,
-    opts: RenderOptions,
-  ): void {
+  private drawBodies(ctx: CanvasRenderingContext2D, viewport: Viewport, opts: RenderOptions): void {
     const zoom = viewport.zoom;
     // On paper there is no sphere to light. The ink model draws notes as marks
     // and stops there — a shaded planet printed on white is a photograph, and a
@@ -3596,10 +3566,7 @@ export class NeuralRenderer {
     const node = graph.nodes[index]!;
     if (!node.label) return;
 
-    const centre = viewport.toScreen(
-      node.x + node.width / 2,
-      node.y + node.height / 2,
-    );
+    const centre = viewport.toScreen(node.x + node.width / 2, node.y + node.height / 2);
 
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -3642,10 +3609,7 @@ export class NeuralRenderer {
     if (index === undefined) return;
     const node = graph.nodes[index]!;
 
-    const anchor = viewport.toScreen(
-      node.x + node.width / 2,
-      node.y + node.height / 2,
-    );
+    const anchor = viewport.toScreen(node.x + node.width / 2, node.y + node.height / 2);
 
     const WIDTH = 250;
     const PAD = 14;
@@ -3661,7 +3625,8 @@ export class NeuralRenderer {
     ctx.font = '13px ui-sans-serif, system-ui, -apple-system, sans-serif';
     const bodyLines = node.body ? wrapText(ctx, node.body, WIDTH - PAD * 2, 5) : [];
 
-    const height = PAD * 2 + titleLines.length * 19 + (bodyLines.length ? 8 + bodyLines.length * 18 : 0);
+    const height =
+      PAD * 2 + titleLines.length * 19 + (bodyLines.length ? 8 + bodyLines.length * 18 : 0);
 
     // Prefer the right of the star, flip left when that would leave the canvas.
     const flip = anchor.x + 26 + WIDTH > this.cssWidth;
@@ -3851,13 +3816,7 @@ export class NeuralRenderer {
       const flare = this.glow.get('#FFF3DC', bodyRadius * 4 * viewport.zoom * this.dpr, 1.6);
       const drawn = flare.radius / this.dpr / viewport.zoom;
       ctx.globalAlpha = ignition;
-      ctx.drawImage(
-        flare.canvas as CanvasImageSource,
-        x - drawn,
-        y - drawn,
-        drawn * 2,
-        drawn * 2,
-      );
+      ctx.drawImage(flare.canvas as CanvasImageSource, x - drawn, y - drawn, drawn * 2, drawn * 2);
       ctx.globalAlpha = 1;
       this.stats.drawCalls++;
     }

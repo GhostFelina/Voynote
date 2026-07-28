@@ -86,10 +86,10 @@ const en = {
   },
 
   landing: {
-    heroBadge: 'Now in open beta',
+    heroBadge: 'A universe-themed notes app',
     heroTitle: 'Everything you know, as a night sky.',
     heroSubtitle:
-      'Voynote turns every note into a world and every folder into a galaxy. Pull back to see the shape of everything you know. Fly in to write.',
+      'Your notes become worlds and your folders become galaxies. Write, explore, and watch the living universe of your thoughts take shape.',
     heroCta: 'Start thinking',
     heroCtaSecondary: 'See it move',
     heroNote: 'Free to start. No credit card. Your data stays yours.',
@@ -132,10 +132,13 @@ const en = {
 
     featureExportTitle: 'Never locked in',
     featureExportBody:
-      'Export any board to Markdown, PDF, or an open `.voynote` bundle documented well enough that someone else could write an importer. Leaving is always possible.',    chapterAgeTitle: 'Your notes cool',
-    chapterAgeBody: 'The longer a note goes untouched, the further its star slides down the stellar sequence — white, amber, orange, and finally a swollen red giant. No badge, no sort order, no nagging. The board simply looks cold where you stopped thinking.',
+      'Export any board to Markdown, PDF, or an open `.voynote` bundle documented well enough that someone else could write an importer. Leaving is always possible.',
+    chapterAgeTitle: 'Your notes cool',
+    chapterAgeBody:
+      'The longer a note goes untouched, the further its star slides down the stellar sequence — white, amber, orange, and finally a swollen red giant. No badge, no sort order, no nagging. The board simply looks cold where you stopped thinking.',
     chapterTrashTitle: 'Deleting is a place',
-    chapterTrashBody: 'Far out past the galaxies there is a black hole. Drag a note into it and it is swallowed. Nothing is really gone — it waits in Swallowed until you empty it — and the gesture is only this satisfying because it can be undone.',
+    chapterTrashBody:
+      'Far out past the galaxies there is a black hole. Drag a note into it and it is swallowed. Nothing is really gone — it waits in Swallowed until you empty it — and the gesture is only this satisfying because it can be undone.',
 
     ageFresh: 'Written today',
     ageCold: 'A year untouched',
@@ -176,8 +179,7 @@ const en = {
     alreadyHaveAccount: 'Already have an account?',
     noAccount: "Don't have an account?",
     signOutConfirm: 'Sign out of Voynote?',
-    termsNotice:
-      'By continuing you agree to our {terms} and {privacy}.',
+    termsNotice: 'By continuing you agree to our {terms} and {privacy}.',
     termsLink: 'Terms of Service',
     privacyLink: 'Privacy Policy',
     errorInvalidCredentials: 'That email and password do not match.',

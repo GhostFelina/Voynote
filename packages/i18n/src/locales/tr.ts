@@ -85,10 +85,10 @@ const tr: Messages = {
   },
 
   landing: {
-    heroBadge: 'Açık beta yayında',
+    heroBadge: 'Kainat temalı not alma uygulaması',
     heroTitle: 'Bildiğiniz her şey, bir gece göğü.',
     heroSubtitle:
-      'Voynote her notu bir gök cismine, her klasörü bir galaksiye dönüştürür. Uzaklaşın, bildiğiniz her şeyin şeklini görün. Yaklaşın ve yazın.',
+      'Notlarınız dünyalara, klasörleriniz galaksilere dönüşür. Yazın, keşfedin ve düşüncelerinizin yaşayan kainatını görün.',
     heroCta: 'Düşünmeye başla',
     heroCtaSecondary: 'Canlı gör',
     heroNote: 'Başlaması ücretsiz. Kart gerekmez. Verileriniz sizde kalır.',
@@ -132,10 +132,13 @@ const tr: Messages = {
 
     featureExportTitle: 'Asla kilit altında değilsiniz',
     featureExportBody:
-      'Herhangi bir panoyu Markdown, PDF veya açık `.voynote` paketi olarak dışa aktarın — belgelemesi başka birinin içe aktarıcı yazabileceği kadar açık. Ayrılmak her zaman mümkün.',    chapterAgeTitle: 'Notlarınız soğur',
-    chapterAgeBody: 'Bir nota ne kadar uzun süre dokunmazsanız yıldızı yıldız dizisinde o kadar aşağı kayar: beyaz, kehribar, turuncu ve sonunda şişmiş bir kızıl dev. Rozet yok, sıralama yok, dürtme yok. Pano, düşünmeyi bıraktığınız yerlerde sadece soğuk görünür.',
+      'Herhangi bir panoyu Markdown, PDF veya açık `.voynote` paketi olarak dışa aktarın — belgelemesi başka birinin içe aktarıcı yazabileceği kadar açık. Ayrılmak her zaman mümkün.',
+    chapterAgeTitle: 'Notlarınız soğur',
+    chapterAgeBody:
+      'Bir nota ne kadar uzun süre dokunmazsanız yıldızı yıldız dizisinde o kadar aşağı kayar: beyaz, kehribar, turuncu ve sonunda şişmiş bir kızıl dev. Rozet yok, sıralama yok, dürtme yok. Pano, düşünmeyi bıraktığınız yerlerde sadece soğuk görünür.',
     chapterTrashTitle: 'Silmek bir yerdir',
-    chapterTrashBody: 'Galaksilerin çok ötesinde bir kara delik var. Bir notu içine sürükleyin, yutulsun. Aslında hiçbir şey yok olmaz — siz boşaltana kadar Yutulanlar\'da bekler — ve bu jest ancak geri alınabilir olduğu için bu kadar keyifli.',
+    chapterTrashBody:
+      "Galaksilerin çok ötesinde bir kara delik var. Bir notu içine sürükleyin, yutulsun. Aslında hiçbir şey yok olmaz — siz boşaltana kadar Yutulanlar'da bekler — ve bu jest ancak geri alınabilir olduğu için bu kadar keyifli.",
 
     ageFresh: 'Bugün yazıldı',
     ageCold: 'Bir yıldır dokunulmadı',
@@ -449,8 +452,7 @@ const tr: Messages = {
 
   lock: {
     title: 'Bu notu kilitle',
-    subtitle:
-      'Kaydedilmeden önce bu cihazda şifrelenir. Biz okuyamayız — başka kimse de okuyamaz.',
+    subtitle: 'Kaydedilmeden önce bu cihazda şifrelenir. Biz okuyamayız — başka kimse de okuyamaz.',
     passphrase: 'Parola',
     passphraseConfirm: 'Parolayı tekrarlayın',
     hint: 'İpucu',
@@ -567,8 +569,7 @@ const tr: Messages = {
     genericTitle: 'Bir şeyler ters gitti',
     genericBody: 'Bu işe yaramadı. Genellikle yeniden denemek sorunu çözer.',
     networkTitle: 'Bağlantı yok',
-    networkBody:
-      'Değişiklikleriniz bu cihazda saklandı; çevrimiçi olduğunuzda eşitlenecek.',
+    networkBody: 'Değişiklikleriniz bu cihazda saklandı; çevrimiçi olduğunuzda eşitlenecek.',
     notFoundTitle: 'Burada değil',
     notFoundBody: 'Bu sayfa veya pano yok ya da artık erişiminiz bulunmuyor.',
     unauthorizedTitle: 'Devam etmek için giriş yapın',
@@ -591,8 +592,7 @@ const tr: Messages = {
     step1Title: 'Notlar birer dünyadır',
     step1Body: 'Tuvale çift tıklayın ve ne olacağını seçin. İstediğiniz yere sürükleyin.',
     step2Title: 'Asıl mesele bağlantılar',
-    step2Body:
-      'Bir notun kenarından başka bir nota çekin. İlişki önemliyse ona bir ad verin.',
+    step2Body: 'Bir notun kenarından başka bir nota çekin. İlişki önemliyse ona bir ad verin.',
     step3Title: 'Şekli görmek için uzaklaşın',
     step3Body:
       'Geri kaydırdığınızda notlarınız bir haritaya dönüşür. Yoğun bölgeler düşüncenizin bulunduğu yerdir.',
@@ -604,7 +604,8 @@ const tr: Messages = {
   },
 
   a11y: {
-    canvasLabel: 'Not tuvali. Kaydırmak için ok tuşlarını, yakınlaşmak için artı ve eksiyi kullanın.',
+    canvasLabel:
+      'Not tuvali. Kaydırmak için ok tuşlarını, yakınlaşmak için artı ve eksiyi kullanın.',
     nodeLabel: 'Not: {title}. {connections} bağlantı.',
     edgeLabel: '{source} notundan {target} notuna bağlantı.',
     closeDialog: 'İletişim kutusunu kapat',

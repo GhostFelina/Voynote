@@ -129,10 +129,13 @@ const pt: Messages = {
 
     featureExportTitle: 'Nunca preso',
     featureExportBody:
-      'Exporta qualquer quadro para Markdown, PDF ou um pacote aberto `.voynote`, documentado ao ponto de outra pessoa conseguir escrever o seu próprio importador. Sair é sempre possível.',    chapterAgeTitle: 'As suas notas arrefecem',
-    chapterAgeBody: 'Quanto mais tempo uma nota fica intocada, mais a sua estrela desce a sequência estelar: branca, âmbar, laranja e por fim uma gigante vermelha inchada. Sem distintivos, sem ordenações, sem lembretes. O quadro apenas parece frio onde deixou de pensar.',
+      'Exporta qualquer quadro para Markdown, PDF ou um pacote aberto `.voynote`, documentado ao ponto de outra pessoa conseguir escrever o seu próprio importador. Sair é sempre possível.',
+    chapterAgeTitle: 'As suas notas arrefecem',
+    chapterAgeBody:
+      'Quanto mais tempo uma nota fica intocada, mais a sua estrela desce a sequência estelar: branca, âmbar, laranja e por fim uma gigante vermelha inchada. Sem distintivos, sem ordenações, sem lembretes. O quadro apenas parece frio onde deixou de pensar.',
     chapterTrashTitle: 'Apagar é um lugar',
-    chapterTrashBody: 'Muito para lá das galáxias há um buraco negro. Arraste uma nota para lá e será engolida. Nada desaparece realmente — espera em Engolidas até esvaziar — e o gesto só é tão satisfatório porque é reversível.',
+    chapterTrashBody:
+      'Muito para lá das galáxias há um buraco negro. Arraste uma nota para lá e será engolida. Nada desaparece realmente — espera em Engolidas até esvaziar — e o gesto só é tão satisfatório porque é reversível.',
 
     ageFresh: 'Escrita hoje',
     ageCold: 'Um ano intocada',
@@ -509,8 +512,7 @@ const pt: Messages = {
     deleteAccountHint: 'Apaga em definitivo a tua conta e todo o seu conteúdo.',
     deleteAccountConfirm: 'Escreve {word} para confirmar',
     deleteAccountWord: 'ELIMINAR',
-    deleteAccountWarning:
-      'Vai tudo: quadros, notas, ligações, anexos. Não é possível anular.',
+    deleteAccountWarning: 'Vai tudo: quadros, notas, ligações, anexos. Não é possível anular.',
     about: 'Acerca',
     shortcuts: 'Atalhos de teclado',
     support: 'Apoio',
@@ -593,15 +595,13 @@ const pt: Messages = {
     step3Body:
       'Ao afastares, as notas viram um mapa. Onde está mais denso, é aí que está o teu pensamento.',
     step4Title: 'Vai contigo',
-    step4Body:
-      'Tudo sincroniza com o telemóvel. Instala a aplicação quando a quiseres no bolso.',
+    step4Body: 'Tudo sincroniza com o telemóvel. Instala a aplicação quando a quiseres no bolso.',
     skip: 'Ignorar',
     finish: 'Começar a escrever',
   },
 
   a11y: {
-    canvasLabel:
-      'Tela de notas. Usa as setas para deslocar e mais e menos para o zoom.',
+    canvasLabel: 'Tela de notas. Usa as setas para deslocar e mais e menos para o zoom.',
     nodeLabel: 'Nota: {title}. {connections} ligações.',
     edgeLabel: 'Ligação de {source} para {target}.',
     closeDialog: 'Fechar a janela',

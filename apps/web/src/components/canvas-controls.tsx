@@ -64,9 +64,12 @@ export interface FieldSettings {
 
 export const DEFAULT_FIELD: FieldSettings = {
   glowStrength: 1,
-  linkStrength: 1,
+  // Connection light is intentionally dormant for the current visual system.
+  // Relationships remain in the graph and can be brought back after a calmer
+  // interaction language is designed; they simply do not paint by default.
+  linkStrength: 0,
   linkColor: null,
-  axonStrength: 1,
+  axonStrength: 0,
   skyDensity: 1,
 };
 
@@ -140,7 +143,7 @@ export function CanvasControls({
           <div
             role="tablist"
             aria-label={strings.customise}
-            className="mb-3 flex gap-0.5 rounded-xl bg-void/50 p-0.5"
+            className="bg-void/50 mb-3 flex gap-0.5 rounded-xl p-0.5"
           >
             <TabButton active={tab === 'hole'} onClick={() => setTab('hole')}>
               {strings.gargantua}
@@ -235,11 +238,11 @@ export function CanvasControls({
             selected ? (
               <>
                 <label className="mb-2 block">
-                  <span className="text-[11px] text-ink-dim">{strings.galaxies}</span>
+                  <span className="text-ink-dim text-[11px]">{strings.galaxies}</span>
                   <select
                     value={selected.id}
                     onChange={(event) => setGalaxyId(event.target.value)}
-                    className="mt-1 w-full rounded-lg bg-void/60 px-2 py-1.5 text-[13px] text-ink focus:outline-none focus:ring-1 focus:ring-neuron-violet"
+                    className="bg-void/60 text-ink focus:ring-neuron-violet mt-1 w-full rounded-lg px-2 py-1.5 text-[13px] focus:ring-1 focus:outline-none"
                   >
                     {galaxies.map((galaxy) => (
                       <option key={galaxy.id} value={galaxy.id}>
@@ -250,11 +253,11 @@ export function CanvasControls({
                 </label>
 
                 <label className="mb-2 block">
-                  <span className="text-[11px] text-ink-dim">{strings.rename}</span>
+                  <span className="text-ink-dim text-[11px]">{strings.rename}</span>
                   <input
                     value={selected.name}
                     onChange={(event) => onUpdateGalaxy(selected.id, { name: event.target.value })}
-                    className="mt-1 w-full rounded-lg bg-void/60 px-2 py-1.5 text-[13px] text-ink focus:outline-none focus:ring-1 focus:ring-neuron-violet"
+                    className="bg-void/60 text-ink focus:ring-neuron-violet mt-1 w-full rounded-lg px-2 py-1.5 text-[13px] focus:ring-1 focus:outline-none"
                   />
                 </label>
 
@@ -265,7 +268,7 @@ export function CanvasControls({
                   deliberate override, not a default being filled in.
                 */}
                 <div className="mb-2">
-                  <span className="text-[11px] text-ink-dim">{strings.centre}</span>
+                  <span className="text-ink-dim text-[11px]">{strings.centre}</span>
                   <div className="mt-1 grid grid-cols-2 gap-1">
                     {GALAXY_CORES.map((core) => (
                       <button
@@ -302,7 +305,7 @@ export function CanvasControls({
                 />
               </>
             ) : (
-              <p className="px-1 py-6 text-center text-[12.5px] text-ink-dim">—</p>
+              <p className="text-ink-dim px-1 py-6 text-center text-[12.5px]">—</p>
             )
           ) : null}
 
@@ -348,7 +351,7 @@ export function CanvasControls({
               />
 
               <div className="mt-2">
-                <span className="text-[11px] text-ink-dim">{strings.colour}</span>
+                <span className="text-ink-dim text-[11px]">{strings.colour}</span>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {/* Back to per-edge colour — the state the board starts in. */}
                   <button
@@ -385,18 +388,18 @@ export function CanvasControls({
             </>
           ) : null}
 
-          <div className="mt-3 flex gap-2 border-t border-line pt-2.5">
+          <div className="border-line mt-3 flex gap-2 border-t pt-2.5">
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="flex-1 rounded-lg bg-overlay py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-raised"
+              className="bg-overlay text-ink hover:bg-raised flex-1 rounded-lg py-1.5 text-[12.5px] font-medium transition-colors"
             >
               {strings.done}
             </button>
             <button
               type="button"
               onClick={onReset}
-              className="rounded-lg px-3 py-1.5 text-[12.5px] text-ink-dim transition-colors hover:bg-overlay hover:text-ink"
+              className="text-ink-dim hover:bg-overlay hover:text-ink rounded-lg px-3 py-1.5 text-[12.5px] transition-colors"
             >
               {strings.reset}
             </button>
@@ -408,7 +411,7 @@ export function CanvasControls({
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="glass mx-auto flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-medium text-ink-soft transition-colors hover:text-ink"
+        className="glass text-ink-soft hover:text-ink mx-auto flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-medium transition-colors"
       >
         <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
           <path d="M2 5h12M2 11h12" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
@@ -458,7 +461,7 @@ function Swatches({
 }) {
   return (
     <div className="mt-2">
-      <span className="text-[11px] text-ink-dim">{label}</span>
+      <span className="text-ink-dim text-[11px]">{label}</span>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         {options.map((option) => (
           <button
@@ -500,8 +503,8 @@ function Slider({
   return (
     <label className="mb-1.5 block">
       <span className="flex items-baseline justify-between">
-        <span className="text-[11.5px] text-ink-soft">{label}</span>
-        <span className="font-mono text-[10.5px] tabular-nums text-ink-dim">
+        <span className="text-ink-soft text-[11.5px]">{label}</span>
+        <span className="text-ink-dim font-mono text-[10.5px] tabular-nums">
           {value.toFixed(step < 0.1 ? 2 : 1)}
           {unit ?? ''}
         </span>
@@ -513,7 +516,7 @@ function Slider({
         max={max}
         step={step}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="mt-0.5 h-1 w-full cursor-pointer appearance-none rounded-full bg-overlay accent-neuron-violet"
+        className="bg-overlay accent-neuron-violet mt-0.5 h-1 w-full cursor-pointer appearance-none rounded-full"
       />
     </label>
   );
