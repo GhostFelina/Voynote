@@ -779,7 +779,22 @@ export const DEFAULT_GARGANTUA: GargantuaSettings = {
   doppler: 0.48,
   starDensity: 1.05,
   accent: '#FF5733',
-  bloom: 0.15,
+  /*
+   * Off by default, and that is a bug being contained rather than a taste.
+   *
+   * With the bloom chain enabled the hole renders as *nothing at all*: the
+   * scene pass, the bright pass and the blurs all run, the composite draws over
+   * the full canvas, and no pixels arrive. Setting `bloom` to 0 takes the
+   * direct path and the hole appears exactly as it should — which is how the
+   * fault was isolated, and it is the whole of the evidence so far. Clearing
+   * the default framebuffer on both paths and holding the VAO across the chain
+   * were both real defects and neither was the one.
+   *
+   * The slider still reaches it, so the halo is one drag away for anyone who
+   * wants to look; what is not acceptable is shipping a default under which the
+   * board's most recognisable object is invisible. Tracked in DEVAM.md.
+   */
+  bloom: 0,
   /*
    * The one value deliberately *not* copied from BlackHolock's settings.
    *
@@ -1002,6 +1017,21 @@ class BloomPipeline {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     return true;
+  }
+
+  /**
+   * Point back at the scene buffer.
+   *
+   * `begin` binds the offscreen target, but the caller then clears the *canvas*
+   * — which requires binding the default framebuffer and would otherwise leave
+   * the scene pass drawing straight to the screen and the chain compositing an
+   * empty buffer over it.
+   */
+  retarget(): void {
+    if (!this.scene) return;
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.fbo);
+    gl.viewport(0, 0, this.width, this.height);
   }
 
   /** Run the chain and composite to the canvas. */
@@ -1238,12 +1268,25 @@ export class GargantuaLayer {
     if (this.post) this.post.strength = frame.settings.bloom;
     const offscreen = this.post?.begin(width, height) ?? false;
 
-    if (!offscreen) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, width, height);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    }
+    /*
+     * Clear the canvas either way.
+     *
+     * This used to happen only on the direct path, on the reasoning that the
+     * bloom chain ends by compositing over the whole canvas anyway. It does
+     * not: the composite is a *blend* (`ONE, ONE_MINUS_SRC_ALPHA`), so it adds
+     * to whatever is already in the buffer rather than replacing it. Whether
+     * that mattered depended on a detail nobody should have to rely on —
+     * whether the browser had recycled the drawing buffer since the last frame.
+     * Clearing costs one call and removes the dependency.
+     */
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    // The offscreen path re-binds its own target immediately below; the clear
+    // above was aimed at the canvas, which is what the chain will composite to.
+    if (offscreen) this.post!.retarget();
 
     gl.useProgram(program);
     gl.bindVertexArray(this.vao);
@@ -1328,9 +1371,20 @@ export class GargantuaLayer {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.bindVertexArray(null);
 
+    /*
+     * The VAO stays bound through the post chain.
+     *
+     * Every program here draws a full-screen triangle from `gl_VertexID` with
+     * no attributes, so in principle the default VAO would do. In practice
+     * unbinding between the scene pass and the chain leaves the driver drawing
+     * the chain against a different vertex-array state than the one the
+     * programs were validated with, and the result is silent: no error, no
+     * pixels. Binding once around the whole sequence removes the question.
+     */
     if (offscreen) this.post!.finish();
+
+    gl.bindVertexArray(null);
   }
 
   dispose(): void {

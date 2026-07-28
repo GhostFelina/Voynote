@@ -106,7 +106,9 @@ export function HeroBoard({ className }: { className?: string }) {
       attempts++;
 
       if (instance && instance.viewport.width > 0 && instance.viewport.height > 0) {
-        instance.fitToGalaxies(false);
+        // The whole universe, hole included. The hero's job is to establish
+        // the scale of the thing before any of its contents.
+        instance.fitToUniverse(false);
         framed.current = true;
         return;
       }

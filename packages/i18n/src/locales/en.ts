@@ -15,7 +15,7 @@
 const en = {
   common: {
     appName: 'Voynote',
-    tagline: 'A neural canvas for your notes.',
+    tagline: 'A universe for your notes.',
     save: 'Save',
     saving: 'Saving…',
     saved: 'Saved',
@@ -87,9 +87,9 @@ const en = {
 
   landing: {
     heroBadge: 'Now in open beta',
-    heroTitle: 'Your notes, wired like a mind.',
+    heroTitle: 'Everything you know, as a night sky.',
     heroSubtitle:
-      'Voynote turns every note into a neuron and every idea into a connection. Zoom out to see how your thinking is shaped. Zoom in to write.',
+      'Voynote turns every note into a world and every folder into a galaxy. Pull back to see the shape of everything you know. Fly in to write.',
     heroCta: 'Start thinking',
     heroCtaSecondary: 'See it move',
     heroNote: 'Free to start. No credit card. Your data stays yours.',
@@ -106,9 +106,9 @@ const en = {
     featureCanvasBody:
       'Drop a note anywhere. Drag arrows between them. Group them into frames. The board never runs out of room and never stutters, no matter how big your thinking gets.',
 
-    featureGraphTitle: 'The neural view',
+    featureGraphTitle: 'The galaxy view',
     featureGraphBody:
-      'Every connection you draw becomes a synapse. Zoom out and your notes render as a living constellation — hubs glow brighter, orphans stand alone, clusters find each other.',
+      'Every connection you draw is a line of light between two worlds. Pull back and your notes resolve into galaxies — busy regions burn brighter, lone thoughts drift at the edge, related ones fall into orbit together.',
 
     featureLinkTitle: 'Connect anything to anything',
     featureLinkBody:
@@ -301,14 +301,14 @@ const en = {
     exitPresent: 'Exit presentation',
     selection_one: '{count} selected',
     selection_other: '{count} selected',
-    emptyTitle: 'An empty mind',
-    emptyBody: 'Double-click anywhere to make your first neuron.',
+    emptyTitle: 'Empty space',
+    emptyBody: 'Double-click anywhere to bring your first world into being.',
     emptyShortcut: 'or press {key}',
     dropHint: 'Drop files here to add them as notes',
     connecting: 'Release on another note to connect',
     performanceNotice: 'Large board — simplifying visuals while you move.',
     statsDrawn: '{visible} of {total} drawn',
-    statsNeurons: 'neurons',
+    statsNeurons: 'worlds',
     galaxyView: 'Galaxy view',
     newGalaxy: 'New galaxy',
     galaxies: 'Galaxies',
@@ -341,6 +341,37 @@ const en = {
     restore: 'Restore',
     zoomTo: 'Zoom to',
     emptyTrash: 'Empty',
+
+    // --- celestial bodies and regions --------------------------------
+    // The vocabulary the product actually uses now. A note is a body, a
+    // folder is a galaxy, and both are chosen rather than assigned.
+    universeView: 'Universe view',
+    resizePanel: 'Resize the panel',
+    chooseBody: 'Choose a body',
+    chooseGalaxy: 'Shape a galaxy',
+    random: 'Surprise me',
+    galaxyName: 'Name',
+    shape: 'Shape',
+    body: 'Body',
+    sizeRelative: 'Size, next to a standard world: {percent}%',
+    familyWorld: 'Worlds',
+    familyStar: 'Stars',
+    familyFragment: 'Fragments',
+    bodyTerran: 'Ocean world',
+    bodyGasGiant: 'Gas giant',
+    bodyRinged: 'Ringed giant',
+    bodyIceGiant: 'Ice giant',
+    bodyLava: 'Molten world',
+    bodyDesert: 'Desert world',
+    bodyBarren: 'Airless moon',
+    bodyStar: 'Star',
+    bodyComet: 'Comet',
+    bodyMeteor: 'Meteor',
+    bodyAsteroid: 'Asteroid',
+    shapeSpiral: 'Spiral',
+    shapeElliptical: 'Elliptical',
+    shapeCluster: 'Cluster',
+    shapeNebula: 'Nebula',
   },
 
   search: {
@@ -453,7 +484,7 @@ const en = {
     themeOled: 'OLED black',
     themeDark: 'Dark',
     themeLight: 'Light',
-    themeOledHint: 'True black — saves power on OLED screens and makes the neurons glow.',
+    themeOledHint: 'True black — saves power on OLED screens and lets the worlds burn against it.',
     reduceMotion: 'Reduce motion',
     reduceMotionHint: 'Turn off the drifting background and connection animations.',
     language: 'Language',
@@ -555,8 +586,8 @@ const en = {
   },
 
   onboarding: {
-    step1Title: 'Notes are neurons',
-    step1Body: 'Double-click the canvas to create one. Drag it anywhere you like.',
+    step1Title: 'Notes are worlds',
+    step1Body: 'Double-click the canvas and choose what it will be. Drag it anywhere you like.',
     step2Title: 'Connections are the point',
     step2Body: 'Pull from the edge of a note to another one. Label it if the relationship matters.',
     step3Title: 'Zoom out to see the shape',

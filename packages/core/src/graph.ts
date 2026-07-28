@@ -5,6 +5,7 @@
  * the render loop and inside the layout worker, so they avoid building
  * intermediate arrays where an index will do.
  */
+import { bodyOf, bodySeed } from './bodies';
 import { stellarForAge } from './palette';
 import type { Edge, Graph, GraphEdge, GraphNode, Note, Point } from './types';
 
@@ -50,6 +51,11 @@ export function buildGraph(notes: Note[], edges: Edge[], now: number = Date.now(
       // Capped hard: the card shows a few lines, and carrying a megabyte of
       // rich text onto a render node would defeat the point of the flat graph.
       body: (note.contentText ?? '').slice(0, 240),
+      // Resolved here, once per data change, rather than in the renderer:
+      // hashing an id per node per frame to re-derive a constant is exactly
+      // the kind of work the flat graph exists to eliminate.
+      kind: bodyOf(note.style, note.id),
+      seed: bodySeed(note.id),
       shape: note.style.shape,
       intensity: note.style.intensity,
       hidden: note.isHidden,

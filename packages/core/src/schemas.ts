@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 
+import { CELESTIAL_BODIES } from './bodies';
 import {
   BOARD_BACKGROUNDS,
   CANVAS,
@@ -116,8 +117,27 @@ export const encryptedEnvelopeSchema = z.object({
 /* ------------------------------------------------------------------ */
 
 export const noteStyleSchema = z.object({
+  /**
+   * Which celestial body this note is drawn as.
+   *
+   * Optional, and optional on purpose: unset means "whatever the id hashes to",
+   * which is what gives an untouched board its variety without asking anyone to
+   * make two hundred decisions. Setting it is a deliberate act and is persisted.
+   *
+   * Stored in the note's `style` jsonb rather than as a column, because it *is*
+   * appearance — a note whose body is a comet is the same note it was as a
+   * moon, and no query will ever filter on it.
+   */
+  body: z.enum(CELESTIAL_BODIES).optional(),
+  /**
+   * Legacy box shape.
+   *
+   * Kept so boards written by 0.3 and earlier still parse. Nothing draws it —
+   * notes stopped being boxes when they became bodies — but dropping the field
+   * outright would make every stored note fail validation on first load.
+   */
   shape: z.enum(NODE_SHAPES).default('capsule'),
-  /** Base colour of the neuron body. */
+  /** Base colour: tints the body's card, its links, and its ring accent. */
   color: colorSchema.default('#7C5CFF'),
   /** Glow / halo colour. Defaults to `color` when omitted. */
   glow: colorSchema.optional(),

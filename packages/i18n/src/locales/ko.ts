@@ -12,7 +12,7 @@ import type { Messages } from './en';
 const ko: Messages = {
   common: {
     appName: 'Voynote',
-    tagline: '메모를 위한 뉴럴 캔버스.',
+    tagline: '메모를 위한 우주.',
     save: '저장',
     saving: '저장 중…',
     saved: '저장됨',
@@ -84,9 +84,9 @@ const ko: Messages = {
 
   landing: {
     heroBadge: '오픈 베타 진행 중',
-    heroTitle: '생각처럼 연결되는 메모.',
+    heroTitle: '당신이 아는 모든 것이, 하나의 밤하늘로.',
     heroSubtitle:
-      'Voynote는 모든 메모를 뉴런으로, 모든 아이디어를 연결로 바꿉니다. 멀리서 보면 생각의 모양이 보이고, 가까이 가면 쓸 수 있습니다.',
+      'Voynote는 모든 메모를 천체로, 모든 폴더를 은하로 바꿉니다. 멀리서 보면 아는 것 전부의 모양이 보이고, 가까이 가면 쓸 수 있습니다.',
     heroCta: '생각 시작하기',
     heroCtaSecondary: '움직이는 모습 보기',
     heroNote: '무료로 시작하세요. 카드 필요 없습니다. 데이터는 계속 당신 것입니다.',
@@ -104,9 +104,9 @@ const ko: Messages = {
     featureCanvasBody:
       '메모를 어디에나 놓고, 사이에 화살표를 긋고, 프레임으로 묶으세요. 생각이 아무리 커져도 보드는 좁아지지 않고, 끊기지도 않습니다.',
 
-    featureGraphTitle: '뉴럴 뷰',
+    featureGraphTitle: '은하 보기',
     featureGraphBody:
-      '그은 연결은 그대로 시냅스가 됩니다. 축소하면 메모들이 살아 있는 별자리로 나타납니다. 허브는 더 밝게 빛나고, 홀로 있는 메모는 홀로 서 있으며, 무리는 서로를 찾아갑니다.',
+      '그은 연결은 두 천체를 잇는 빛의 선이 됩니다. 축소하면 메모들이 은하로 갈라집니다. 빽빽한 영역일수록 더 밝게 타오르고, 홀로 있는 생각은 가장자리를 떠돌며, 가까운 것들은 같은 궤도로 떨어집니다.',
 
     featureLinkTitle: '무엇이든 무엇에나 연결',
     featureLinkBody:
@@ -298,14 +298,14 @@ const ko: Messages = {
     exitPresent: '발표 종료',
     selection_one: '{count}개 선택됨',
     selection_other: '{count}개 선택됨',
-    emptyTitle: '텅 빈 머릿속',
-    emptyBody: '아무 곳이나 더블클릭해 첫 뉴런을 만들어 보세요.',
+    emptyTitle: '텅 빈 우주',
+    emptyBody: '아무 곳이나 더블클릭해 첫 천체를 탄생시켜 보세요.',
     emptyShortcut: '또는 {key} 키를 누르세요',
     dropHint: '파일을 여기에 놓으면 메모로 추가됩니다',
     connecting: '다른 메모 위에서 놓으면 연결됩니다',
     performanceNotice: '큰 보드입니다. 움직이는 동안에는 표현을 단순화합니다.',
     statsDrawn: '{total}개 중 {visible}개 그림',
-    statsNeurons: '뉴런',
+    statsNeurons: '천체',
     galaxyView: '은하 보기',
     newGalaxy: '새 은하',
     galaxies: '은하',
@@ -338,6 +338,37 @@ const ko: Messages = {
     restore: '복원',
     zoomTo: '확대',
     emptyTrash: '비우기',
+
+    // --- celestial bodies and regions --------------------------------
+    // The vocabulary the product actually uses now. A note is a body, a
+    // folder is a galaxy, and both are chosen rather than assigned.
+    universeView: '우주 보기',
+    resizePanel: '패널 크기 조절',
+    chooseBody: '천체 선택',
+    chooseGalaxy: '은하 만들기',
+    random: '무작위',
+    galaxyName: '이름',
+    shape: '형태',
+    body: '천체',
+    sizeRelative: '표준 행성 대비 크기: {percent}%',
+    familyWorld: '행성',
+    familyStar: '항성',
+    familyFragment: '소천체',
+    bodyTerran: '해양 행성',
+    bodyGasGiant: '가스 행성',
+    bodyRinged: '고리 행성',
+    bodyIceGiant: '얼음 행성',
+    bodyLava: '용암 행성',
+    bodyDesert: '사막 행성',
+    bodyBarren: '대기 없는 위성',
+    bodyStar: '항성',
+    bodyComet: '혜성',
+    bodyMeteor: '유성',
+    bodyAsteroid: '소행성',
+    shapeSpiral: '나선',
+    shapeElliptical: '타원',
+    shapeCluster: '성단',
+    shapeNebula: '성운',
   },
 
   search: {
@@ -449,7 +480,7 @@ const ko: Messages = {
     themeOled: 'OLED 블랙',
     themeDark: '어둡게',
     themeLight: '밝게',
-    themeOledHint: '완전한 검정 — OLED 화면에서 전력을 아끼고 뉴런의 빛을 살립니다.',
+    themeOledHint: '완전한 검정 — OLED 화면에서 전력을 아끼고 천체의 빛을 살립니다.',
     reduceMotion: '동작 줄이기',
     reduceMotionHint: '흐르는 배경과 연결 애니메이션을 끕니다.',
     language: '언어',
@@ -551,8 +582,8 @@ const ko: Messages = {
   },
 
   onboarding: {
-    step1Title: '메모는 뉴런입니다',
-    step1Body: '캔버스를 더블클릭하면 하나 생깁니다. 원하는 곳으로 끌어다 놓으세요.',
+    step1Title: '메모는 천체입니다',
+    step1Body: '캔버스를 더블클릭한 뒤 무엇이 될지 고르세요. 원하는 곳으로 끌어다 놓으세요.',
     step2Title: '핵심은 연결입니다',
     step2Body: '메모 가장자리에서 다른 메모로 끌어 보세요. 관계가 중요하다면 이름을 붙이세요.',
     step3Title: '축소해서 전체 모양 보기',

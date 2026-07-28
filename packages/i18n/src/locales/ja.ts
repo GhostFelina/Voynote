@@ -12,7 +12,7 @@ import type { Messages } from './en';
 const ja: Messages = {
   common: {
     appName: 'Voynote',
-    tagline: 'ノートのためのニューラルキャンバス。',
+    tagline: 'ノートのための宇宙。',
     save: '保存',
     saving: '保存中…',
     saved: '保存しました',
@@ -84,9 +84,9 @@ const ja: Messages = {
 
   landing: {
     heroBadge: 'オープンベータ公開中',
-    heroTitle: 'ノートを、脳のように配線する。',
+    heroTitle: '知っていることすべてが、夜空になる。',
     heroSubtitle:
-      'Voynote はすべてのノートをニューロンに、すべてのアイデアを接続に変えます。引いて自分の思考の形を眺め、寄って書き込む。',
+      'Voynote はすべてのノートを天体に、すべてのフォルダを銀河に変えます。引いて、知っていることすべての形を眺め、寄って書き込む。',
     heroCta: '思考をはじめる',
     heroCtaSecondary: '動きを見る',
     heroNote: '無料ではじめられます。クレジットカード不要。データはあなたのものです。',
@@ -104,9 +104,9 @@ const ja: Messages = {
     featureCanvasBody:
       'ノートはどこにでも置けます。あいだに矢印を引き、フレームでまとめる。思考がどれだけ大きくなっても、ボードは狭くならず、引っかかりもしません。',
 
-    featureGraphTitle: 'ニューラルビュー',
+    featureGraphTitle: '銀河ビュー',
     featureGraphBody:
-      '引いた接続はそのままシナプスになります。引いて見れば、ノートは生きた星座に。ハブほど明るく光り、孤立したノートは静かに佇み、まとまりは自然に寄り集まります。',
+      '引いた接続は、ふたつの天体をつなぐ光の線になります。引いて見れば、ノートは銀河へと分かれていく。密な領域ほど明るく燃え、孤立した考えは縁を漂い、近しいものは同じ軌道へ落ちていきます。',
 
     featureLinkTitle: 'なんでも、なんにでもつなぐ',
     featureLinkBody:
@@ -299,14 +299,14 @@ const ja: Messages = {
     exitPresent: 'プレゼンを終了',
     selection_one: '{count} 件を選択中',
     selection_other: '{count} 件を選択中',
-    emptyTitle: 'からっぽの頭',
-    emptyBody: 'どこでもダブルクリックすると、最初のニューロンができます。',
+    emptyTitle: 'なにもない宇宙',
+    emptyBody: 'どこでもダブルクリックすると、最初の天体が生まれます。',
     emptyShortcut: 'または {key} を押してください',
     dropHint: 'ファイルをここにドロップするとノートとして追加されます',
     connecting: '別のノートの上で離すと接続されます',
     performanceNotice: '大きなボードです。動かしているあいだは描画を簡略化しています。',
     statsDrawn: '{total} 件中 {visible} 件を描画',
-    statsNeurons: 'ニューロン',
+    statsNeurons: '天体',
     galaxyView: '銀河ビュー',
     newGalaxy: '新しい銀河',
     galaxies: '銀河',
@@ -339,6 +339,37 @@ const ja: Messages = {
     restore: '復元',
     zoomTo: 'ズーム',
     emptyTrash: '完全に削除',
+
+    // --- celestial bodies and regions --------------------------------
+    // The vocabulary the product actually uses now. A note is a body, a
+    // folder is a galaxy, and both are chosen rather than assigned.
+    universeView: '宇宙ビュー',
+    resizePanel: 'パネルの幅を変更',
+    chooseBody: '天体を選ぶ',
+    chooseGalaxy: '銀河をつくる',
+    random: 'おまかせ',
+    galaxyName: '名前',
+    shape: '形',
+    body: '天体',
+    sizeRelative: '標準的な惑星に対する大きさ：{percent}%',
+    familyWorld: '惑星',
+    familyStar: '恒星',
+    familyFragment: '小天体',
+    bodyTerran: '海洋惑星',
+    bodyGasGiant: 'ガス巨星',
+    bodyRinged: '環をもつ巨星',
+    bodyIceGiant: '氷惑星',
+    bodyLava: '溶岩惑星',
+    bodyDesert: '砂漠惑星',
+    bodyBarren: '大気のない衛星',
+    bodyStar: '恒星',
+    bodyComet: '彗星',
+    bodyMeteor: '流星',
+    bodyAsteroid: '小惑星',
+    shapeSpiral: '渦巻',
+    shapeElliptical: '楕円',
+    shapeCluster: '星団',
+    shapeNebula: '星雲',
   },
 
   search: {
@@ -452,7 +483,7 @@ const ja: Messages = {
     themeDark: 'ダーク',
     themeLight: 'ライト',
     themeOledHint:
-      '真っ黒——OLED 画面では消費電力を抑えられ、ニューロンの発光がより際立ちます。',
+      '真っ黒——OLED 画面では消費電力を抑えられ、天体の輝きがより際立ちます。',
     reduceMotion: '動きを減らす',
     reduceMotionHint: '漂う背景と接続のアニメーションをオフにします。',
     language: '言語',
@@ -555,8 +586,8 @@ const ja: Messages = {
   },
 
   onboarding: {
-    step1Title: 'ノートはニューロンです',
-    step1Body: 'キャンバスをダブルクリックすると作れます。好きな場所へドラッグしてください。',
+    step1Title: 'ノートは天体です',
+    step1Body: 'キャンバスをダブルクリックして、なにになるかを選びます。好きな場所へドラッグしてください。',
     step2Title: '大事なのは接続です',
     step2Body:
       'ノートの端から別のノートへドラッグします。関係に意味があるなら、名前をつけましょう。',

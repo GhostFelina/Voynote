@@ -1,8 +1,8 @@
 # Voynote — devam notu
 
 **Son güncelleme:** 2026-07-28
-**Sürüm:** v0.2.0 (tag atıldı, GitHub'a push edildi)
-**Dal:** `main` — origin ile senkron
+**Sürüm:** v0.3.0 + kaydedilmemiş büyük tur (nöron → gök cismi)
+**Dal:** `main` — origin'in 1 commit ilerisinde, bu turun tamamı henüz commit edilmedi
 **Canlı:** https://voynote.vercel.app (Vercel projesi `voynote`)
 **Çalıştırma:** `npm run dev` → http://localhost:3000/tr/demo
 
@@ -12,155 +12,172 @@ Kod içindeki yorumlar *neden* sorusunu zaten anlatıyor; burada yalnızca
 
 ---
 
-## 1. Kök sorun: donma (ÇÖZÜLDÜ)
+## 1. Bu turun konusu: nöron sistemi bırakıldı
 
-Tek satırdı — `packages/canvas/src/renderer.ts`, `drawGalaxyLabel` içinde:
+Ürünün metaforu değişti. Bir not artık **nöron** değil, uzayda bir **gök
+cismi**; bir klasör **galaksi**. Bu bir isim değişikliği değil — render
+modelinin tamamı buna göre yeniden yazıldı.
 
-```js
-ctx.shadowBlur = 8 * scale;   // scale = 1 / zoom
-```
+### Yeni dosyalar
 
-Canvas2D'de `shadowBlur` **transform'a tabi değildir**, çıktı pikseli
-cinsindendir. Galaksi görünümünde zoom ≈ 0.096 olduğu için bu 83 piksellik
-gölge bulanıklığına dönüşüyordu ve etiketler harf harf çizildiği için kare
-başına ~100 kez uygulanıyordu.
-
-| durum | kare süresi |
+| Dosya | İş |
 |---|---|
-| önce | **>5000 ms** (8 kare 45 sn'de bitmedi) |
-| sonra | **16.6 ms / 60 fps** |
+| `packages/core/src/bodies.ts` | 11 gök cismi taksonomisi, ağırlıklı atama, tohum |
+| `packages/canvas/src/bodies.ts` | Prosedürel yüzey üretimi + küre eşleme + halka/kuyruk |
+| `packages/canvas/src/preview.ts` | Seçiciler için canlı önizleme (aynı kodu çalıştırır) |
+| `apps/web/src/components/body-picker.tsx` | "Yeni not" → gövde seçimi |
+| `apps/web/src/components/galaxy-creator.tsx` | "Yeni galaksi" → şekil + çekirdek + renk |
+| `apps/web/src/components/celestial-preview.tsx` | `BodyOrb` / `GalaxyOrb` |
+| `apps/web/src/components/split.tsx` | Sürüklenebilir bölme (%0–%100) |
+| `apps/web/src/components/dialog.tsx` | İki seçicinin paylaştığı modal kabuk |
+| `apps/web/src/components/home-sections.tsx` | Ana sayfanın canlı parçaları |
 
-Zoom açıldıkça kötüleşiyordu (`MIN_ZOOM`'da 400 px → tam kilitlenme).
+### Kritik teknik karar: her şey üretilir, hiçbir şey yüklenmez
 
-**Çözüm:** galaksi etiketleri artık dünya transform'u kaldırılmış hâlde,
-**ekran uzayında** çiziliyor (`drawGalaxyOverlay` sonundaki blok). Harf
-genişlikleri `labelLayouts` ile önbelleğe alındı (kare başına ~200
-`measureText` → 0).
+İstenen "21st vb. telifsiz gezegen görselleri" **kullanılmadı** ve bu bilinçli:
+21st.dev bir React bileşen defteri, gezegenler ise `<canvas>` içinde çiziliyor —
+DOM bileşeni oraya giremez. Ayrıca bitmap bir gezegen tek bir gezegendir, 200
+notta 11 resmin kopyası olur ve zoom 0.02–8 aralığında ya bulanıklaşır ya
+belleği patlatır. Bunun yerine her yüzey **notun kendi id'sinden** üretiliyor:
+telif sorunu sıfır, her zoom'da keskin, ve iki not asla aynı dünya değil.
 
-### Ölçüm tuzağı — dikkat
+### Canvas2D'de dönen küre nasıl yapıldı
 
-Sekme arka plandayken Chrome `requestAnimationFrame`'i **askıya alır** ve
-`setTimeout`'u 1 sn'ye kelepçeler. Bu, "donma" gibi görünen sahte ölçümler
-üretti. Ölçmeden önce mutlaka kontrol et:
+Shader yok, doku örnekleyici yok. İki parçaya bölündü:
 
+1. **Enlem, bir kez.** Equirectangular dokuda enlem *y*'de doğrusaldır, kürede
+   `sin(enlem)`. Bu warp her karede aynı olduğu için önbelleğe pişiriliyor
+   (`warpLatitude`, satır satır blit).
+2. **Boylam, her karede.** Disk `SLICES` (40) dikey şeride bölünüyor, şerit
+   genişlikleri `sin(boylam)` ile, kaynak sütun dönüş fazıyla kaydırılıyor.
+
+Sonuç gerçek bir küre: detaylar kenara yaklaşırken sıkışıyor, arkaya dönüyor,
+bir tur sonra öbür taraftan geliyor.
+
+---
+
+## 2. LOD — üç kademe
+
+| Zoom (ekran yarıçapı) | Ne çizilir | Maliyet |
+|---|---|---|
+| < 9 px | Nokta yıldız (`drawStars`) | 2 blit |
+| 9–26 px | Önbellekli ön-ışıklandırılmış disk | 1 blit |
+| > 26 px | Canlı küre + bulut + halka + uydu | ~40 blit |
+
+Sınırlarda **çapraz geçiş** var (`BODY_FADE_START`), sert kesme yok — yoksa
+zoom sırasında ekrandaki yüz cisim aynı karede başka bir çizime dönüşüyor ve
+bu geçiş değil, arıza gibi okunuyor.
+
+**Üretim bütçesi:** kare başına en fazla `BUILD_BUDGET` (3) doku üretiliyor.
+Bir pan'la 40 yeni cisim görüşe girdiğinde hepsini aynı karede üretmek 40
+kare düşürürdü.
+
+---
+
+## 3. Kullanıcı geri bildirimleriyle düzeltilenler
+
+- **"Hepsi aynı görünüyor."** `varyPalette` eklendi: her cismin paleti kendi
+  tohumundan gelen bir HSL kaymasıyla (ton ±%13, doygunluk ×0.66–1.34,
+  açıklık ×0.83–1.17) döndürülüyor. Ayrıca bant sayısı, fırtına varlığı,
+  deniz seviyesi de tohumdan. Artık iki gaz devi aynı bej değil.
+- **Galaksi çekirdekleri.** Demo galaksileri `GALAXY_CORES` üzerinde
+  döngüsel atanıyor (hash değil) — 9 galakside dört tür de görünüyor.
+- **"Galaksiler gerçek görünmüyor."** `galaxySprite` tamamen yeniden yazıldı.
+  Artık dört şekil dört ayrı çizim: `paintSpiral` (üstel disk + logaritmik
+  sarmal kollar + **toz şeritleri** `destination-out` ile + HII düğümleri +
+  küçük sıcak şişkinlik), `paintElliptical`, `paintCluster`, `paintNebula`.
+  Toz şeritleri kilit ayrıntı — Andromeda'yı tanınır kılan şey o.
+
+---
+
+## 4. Gargantua (kullanıcı: "bozuk, kayboluyor, sabit değil")
+
+Üç ayrı hata vardı, üçü de farklı:
+
+1. **Kayboluyordu — çözüldü.** `placeGargantua` her `setGalaxies` çağrısında
+   konumu yeniden türetiyordu; galaksiler her not hareketinde yeniden
+   ölçüldüğü için delik sürükleniyordu. `gargantuaAnchor` eklendi: konum bir
+   kez türetilip sabitleniyor, yarıçap panoyla büyümeye devam ediyor.
+2. **Uzaklaşınca yok oluyordu — çözüldü.** Ekran yarıçapına 15 px taban
+   kondu (`gargantua-layer.tsx`). Konum tam kalıyor, yalnızca çizim boyutu
+   tabanlanıyor — galaktik çekirdeklerin izlediği kuralın aynısı.
+3. **Bloom açıkken hiç çizilmiyor — AÇIK HATA, geçici olarak kapatıldı.**
+
+### ⚠️ Açık hata: bloom zinciri kara deliği yutuyor
+
+`bloom > 0` iken Gargantua **hiç** çizilmiyor. `bloom = 0` yapınca kusursuz
+çiziliyor — teşhis tam olarak bu deneyle konuldu.
+
+Denenen ve **çözmeyen** (ama ikisi de gerçek hataydı, düzeltildi ve kaldı):
+- Varsayılan framebuffer offscreen yolunda hiç temizlenmiyordu. Composite bir
+  *blend*, replace değil. Düzeltildi + `BloomPipeline.retarget()` eklendi.
+- Post zinciri VAO bağlı olmadan çiziyordu. Zincir artık VAO içinde.
+
+Şu an `DEFAULT_GARGANTUA.bloom = 0`. Slider hâlâ erişilebilir.
+`appearance.ts` PREFIX'i **v1 → v2** yükseltildi, yoksa kayıtlı 0.15 yeni
+varsayılanı ezerdi ve mevcut oturumlarda delik sonsuza dek görünmezdi.
+
+**Sıradaki adım:** `finish()` içinde her paştan sonra `gl.getError()` ve
+`checkFramebufferStatus()` okuyup hangi paşın boş ürettiğini bulmak.
+
+---
+
+## 5. Ölçüm tuzağı — bu turda tekrar düşüldü
+
+Sekme arka plandayken Chrome `requestAnimationFrame`'i **hiç çalıştırmaz**.
+`rAF` bekleyen bir promise hiç çözülmez ve bu, "sayfa donuyor" gibi görünen
+45 saniyelik sahte bir timeout üretir. Bu turda tam olarak bu oldu ve bir
+süre gerçek bir donma sanıldı.
+
+**Ölçmeden önce mutlaka:**
 ```js
 document.visibilityState  // 'visible' olmalı
 ```
 
----
-
-## 2. Diğer performans işleri (ÇÖZÜLDÜ)
-
-- **Tuş başına tam grafik yeniden kurulumu.** Ölçüldü: 109 notta ~7 ms/karakter.
-  `engine.setData` artık fark alıyor (`canPatchInPlace` / `patchInPlace`);
-  yalnızca metin değiştiyse yerinde yama yapıyor, quadtree ve galaksi ölçümüne
-  hiç dokunmuyor.
-- **Çift `setGalaxies`.** `neural-canvas.tsx` içinde tek effect notları ve
-  galaksileri birlikte besliyordu; ikiye ayrıldı.
-- **Boşta 60 fps.** Saat güdümlü (ambient) kareler 30 fps'e kelepçelendi
-  (`AMBIENT_FRAME_MS`). Kullanıcı etkileşimi tam hızda kalıyor.
-- **500 ms zoom polling `setInterval`** kaldırıldı; `onZoomChange` kullanılıyor.
-- **`setGalaxies` O(galaksi × not)** idi, tek geçişte bucket'lamaya çevrildi.
+Sekme görünürken ölçülen gerçek değerler: **medyan 16.7 ms, p99 17.6 ms,
+33 ms üstü sıfır kare** (180 kare). Yani 60 fps temiz.
+Kullanıcının bildirdiği takılma **tarayıcıda tekrarlanamadı**.
 
 ---
 
-## 3. Görsel/işlev değişiklikleri (ÇÖZÜLDÜ)
+## 6. Diğer bitenler
 
-- **Kutular tamamen kaldırıldı.** `drawNodeBodies` yok. Not her zoom'da yıldız.
-  Tıklanınca **yalnızca o notta** kart açılıyor (`drawOpenCard`), üzerine
-  gelinince ekran uzayında etiket (`drawHoverLabel`).
-- **Yıldızlar ekran uzayında**, keskin beyaz nokta çekirdek + dar hale
-  (`drawStars`). Boyut ekran pikseli olduğu için `GlowCache` artık zoom'la
-  thrash etmiyor.
-- **Yaşa göre yıldız ölümü:** `stellarForAge` (`packages/core/src/palette.ts`).
-  beyaz → sarı → kehribar → turuncu → kızıl, `decay` (sönme) ve `swell`
-  (kızıl dev şişmesi) ile. `buildGraph` `updatedAt`'ten türetiyor.
-  Demo verisinde yaşlar `ageFor()` ile şimdiye göre dağıtılıyor.
-- **Galaksiler üst üste binmiyor:** `separateGalaxies` (core/galaxy.ts) —
-  kesişen çiftlerin yarıçapı orantılı küçültülüyor, konum kaydırılmıyor.
-- **Galaksi çekirdekleri çeşitli:** `galaxyCoreFor(id)` → `blackhole | sun |
-  pulsar | binary`. Boyut hem galaksi yarıçapına oranla hem de **ekran
-  pikselinde** kelepçeli, yani ne kayboluyor ne taşıyor.
-- **Gargantua** — silme kovası. BlackHolock'un **gerçek shader'ı** taşındı:
-  `packages/canvas/src/gargantua-gl.ts` (WebGL2 katmanı,
-  `apps/web/src/components/gargantua-layer.tsx`). Ayarlar kullanıcının kendi
-  kayıtlı `settings.json`'ından alındı:
-  `~/Library/Application Support/@blackholock/desktop/settings.json`
-  → style 0 (classic), accent crimson `[1.0, 0.34, 0.2]`, disc 2.0,
-  speed 3.1, inclination 8, doppler 0.48, stars 1.05.
-  Nota sürükleyip bırakınca siliniyor (`onNotesDestroyed`).
-- **Sağ panel Apple Notes referanslı** yeniden yazıldı (`note-panel.tsx`):
-  klasör(galaksi) → not listesi → editör, arama, başlık+önizleme+tarih satırı,
-  yaş noktası, galaksi ayarları, "galaksiye taşı" seçici.
-- **İki yönlü bağ:** canvas'ta yıldıza gelince listede satır vurgulanıp
-  görünüre kaydırılıyor; listeden seçince canvas'ta nişangâh
-  (`drawLocator`) + kamera hareketi.
-- **i18n:** 10 dilin hepsine 12 yeni anahtar eklendi, `npm run i18n:check` temiz.
+- **%100 uzaktan açılış.** `engine.fitToUniverse()` — galaksiler *ve*
+  Gargantua'yı çerçeveler, `fitToGalaxies`'ten daha dışa çıkar. Hem demo hem
+  hero bununla açılıyor.
+- **Sürüklenebilir bölme.** %0'dan %100'e. Uçlarda kapanma (`SNAP_PX`),
+  klavye desteği (ok/Home/End), çift tıkla sıfırlama, localStorage'da kalıcı.
+  %100'de tuval `hidden` — sıfır genişlikte bir tuval hâlâ render eder.
+- **Doğum animasyonları.** 900 ms → 2200 ms. Gezegen: içe çöken
+  protoplaneter disk → tutuşma → şok dalgası. Galaksi: çöken hale → çekirdek
+  tutuşması → dışa açılan kollar. İki yön kasten zıt.
+- **Yaşayan evren.** 3 paralaks katman (2'den), uzak galaksi lekeleri,
+  katman başına sintilasyon, **durumsuz kayan yıldızlar** (zaman dilimden
+  türer, havuz yok).
+- **Ana sayfa sıfırdan.** `apps/web/src/app/[locale]/page.tsx` tamamen
+  yeniden yazıldı — pencere kromu maketi, rozet şeridi ve kart ızgarası
+  gitti. Yerine ekran başına tek iddia, tam taşan canlı hero, gerçek dönen
+  gövde vitrini. Apple ürün sayfalarının işleyen kısmı tipografi değil, her
+  bölümün tek bir şey söyleyip durması.
+- **i18n.** 27 yeni anahtar × 10 dil, artı nöron sözlüğünün tamamı
+  değiştirildi (`heroTitle` dahil). `node scripts/i18n-check.mjs` temiz.
 
 ---
 
-## 4. Sonradan eklenenler (BİTTİ)
+## 7. SIRADAKİ İŞ
 
-- **Gargantua sürüklenebilir.** `setGargantuaPosition` konumu sabitliyor
-  (`gargantuaPlacement`), böylece `placeGargantua()` geri çekmiyor.
-  `resetGargantuaPosition()` otomatiğe döndürüyor.
-- **Görsel ayar paneli** (`canvas-controls.tsx`): ışıma, bağlantılar,
-  parlaklık, disk hızı, eğim, doppler, yıldız yoğunluğu, mercek etkisi, renk.
-  10 dile çevrildi.
-- **Galaksi sürüklenebilir** (üyeleriyle birlikte taşınıyor, `isPinned`).
-- **Vercel'e deploy edildi.** `.vercelignore` şart — ilk deneme yerel
-  `node_modules` (471MB) + `.next` (308MB) yüklediği için 100MB sınırına
-  takılmıştı.
-
----
-
-## 5. Son tur (BİTTİ)
-
-- **Not özelleştirme:** editörde renk + parlaklık. Şekil *bilerek yok* —
-  kutular kalktığı için hiçbir şey yapmazdı. Renk kartın aksanını ve nottan
-  çıkan bağlantıları boyar; **yıldızın rengini değil**, çünkü o yaştan geliyor
-  ve elle değiştirilebilseydi çürüme sinyali anlamsızlaşırdı. `styleNote`
-  bilerek `updatedAt`'i güncellemiyor.
-- **Işıma galaksi başına:** `Galaxy.glow`, `setGalaxies` içinde üye düğümlere
-  `glowScale` olarak yazılıyor (kare başına map lookup yok).
-- **Uzak zoom etiket yığılması:** galaksinin ekran genişliği adı taşıyamıyorsa
-  etiket çizilmiyor.
-
----
-
-## 6. v0.2.0 turu (BİTTİ)
-
-- **Eğimde kara deliğin üstü kesiliyordu.** Shader sönümü dikeyde 1.3x eziliyor
-  ve daha diskin içinde başlıyordu (`0.42*infl`). İzotropik yapıldı, sönüm
-  diskin dışına (`0.74*infl`) alındı.
-- **Kara delik çevresindeki karanlık halka.** `uHasScreen=0` iken shader
-  bölgeyi %62 opak "porthole" yapıyordu; kendi gökyüzümüz olduğu için bu sadece
-  yıldızları karartıyordu. Artık alfa yalnızca gölge + disk.
-- **Yıldız alanı bağımsız arka plan.** `drawStarfield` — %4 ve %11 paralaks iki
-  kat, ekran uzayında döşeli. Gargantua'nın kendi alanı varsayılan 0.
-- **Bağlantı rengi** (beyaz dahil) + **galaksiler arası ışın** şiddeti/kapatma.
-- **Nesne tabanlı özelleştirme menüsü:** Gargantua / Galaksiler / Yıldızlar /
-  Bağlantılar sekmeleri. Galaksi seçilip merkez cismi de seçilebiliyor.
-- **Galaksi de kara deliğe sürüklenip silinebiliyor.**
-- **Kenar kaydırma:** sürüklerken kenara dayanınca kamera kayıyor — bu olmadan
-  çöp kutusu ulaşılamaz bir hedefti.
-- **Sağ tık menüsü** (yıldız / galaksi / boşluk için ayrı eylemler).
-- **"Yutulanlar"** listesi: silinenler + geri getir + kalıcı sil.
-- **SQL 0005:** `galaxies.is_pinned`, `core`, `glow`.
-
----
-
-## 7. SIRADAKİ İŞ (yapılmadı)
-
-1. **Kare süresi son ölçümü yapılamadı** — Chrome arka plandaki sekmede
-   `requestAnimationFrame`'i askıya alıyor. Pencere önde iken tekrar ölç
-   (bkz. §1 sonundaki uyarı). Beklenen: ~16 ms.
-2. **Gargantua ayarları kalıcı değil** — sayfa yenilenince `DEFAULT_GARGANTUA`'ya
-   dönüyor. localStorage veya board ayarlarına yazılmalı.
-3. **Galaksi çekirdeği seçilemiyor** — `galaxyCoreFor(id)` ile id'den türüyor,
-   panelde yalnızca gösteriliyor. Seçilebilir olması için `Galaxy`'ye alan +
-   migration gerekir.
-4. `apps/mobile` typecheck'i bağımlılıkları kurulu olmadığı için kırık
+1. **Bloom hatası** (bkz. §4). Tek gerçek açık hata.
+2. **Galaksiler uzak zoom'da not parlamalarının altında kalıyor.** Sarmal
+   yapı yakından güzel, ama galaksi görünümünde 100+ notun toplam additive
+   halesi diski bastırıyor. Ya `glowStrength` uzakta azaltılmalı ya galaksi
+   alfası `far` ile artırılmalı.
+3. **Not düzenleyicide gövde değiştirme.** Seçici yalnızca *oluştururken*
+   var; mevcut bir notun gövdesini değiştirmek için `note-panel.tsx`
+   içindeki `NoteEditor`'a bir satır gerekiyor. Model ve render hazır
+   (`style.body` yamalanabilir, `patchInPlace` işliyor).
+4. **Commit yok.** Bu turun tamamı çalışma ağacında. `npm run verify`
+   çalıştırılıp commit edilmeli.
+5. `apps/mobile` typecheck'i bağımlılıkları kurulu olmadığı için kırık
    (önceden beri). `npm run typecheck` bu yüzden kırmızı; web/core/canvas temiz.
 
 ---
@@ -171,7 +188,16 @@ document.visibilityState  // 'visible' olmalı
 npx tsc --noEmit -p packages/core/tsconfig.json     # temiz
 npx tsc --noEmit -p packages/canvas/tsconfig.json   # temiz
 npx tsc --noEmit -p apps/web/tsconfig.json          # temiz
-npm run i18n:check                                  # temiz
+node scripts/i18n-check.mjs                         # temiz (10/10, 498 anahtar)
+node scripts/check-secrets.mjs                      # temiz (117 dosya)
 ```
 
-Tarayıcıda ölçerken sekmenin görünür olduğundan emin ol (bkz. §1).
+Tarayıcıda ölçerken sekmenin görünür olduğundan emin ol (bkz. §5).
+
+### GitHub'da public yapmak
+
+Güvenli. `.env.local` hiç commit edilmemiş ve iki ayrı `.gitignore` kuralıyla
+kapalı, geçmişte de yok; içinde yalnızca kısa ömürlü `VERCEL_OIDC_TOKEN` var.
+Kodda gömülü Supabase anahtarı / `service_role` / JWT yok. Lisans MIT.
+`package.json`'daki `"private": true` yalnızca npm publish'i engeller,
+GitHub'ı etkilemez.

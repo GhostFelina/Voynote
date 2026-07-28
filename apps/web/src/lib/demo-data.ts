@@ -1,4 +1,11 @@
-import { CANVAS, accentForIndex, nextGalaxyStyle, stellarForId, uuid } from '@voynote/core';
+import {
+  CANVAS,
+  GALAXY_CORES,
+  accentForIndex,
+  nextGalaxyStyle,
+  stellarForId,
+  uuid,
+} from '@voynote/core';
 import type { Edge, Galaxy, Note } from '@voynote/core';
 
 /**
@@ -364,6 +371,17 @@ export function buildDemoBoard(count?: number): DemoBoard {
       color: style.color,
       icon: style.icon,
       shape: style.shape,
+      /*
+       * Cycled, not hashed.
+       *
+       * `galaxyCoreFor` hashes the id, which is right for a galaxy somebody
+       * made — it needs a stable answer with nobody having chosen. It is wrong
+       * for a *demo*, where nine random draws from four options reliably give
+       * three black holes in a row and no pulsar at all, and the board's entire
+       * argument is that regions are told apart by their centres. Cycling
+       * guarantees all four are on screen at once.
+       */
+      core: GALAXY_CORES[clusterIndex % GALAXY_CORES.length],
       x: cluster.cx,
       y: cluster.cy,
       radius: cluster.spread * 2.6,

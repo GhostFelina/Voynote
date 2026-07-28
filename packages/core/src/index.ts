@@ -7,6 +7,7 @@
  */
 
 export * from './constants';
+export * from './bodies';
 export * from './schemas';
 export * from './types';
 export * from './ids';

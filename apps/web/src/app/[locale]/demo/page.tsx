@@ -53,6 +53,8 @@ export default async function WorkspacePage({
         zoomOut: t('canvas', 'zoomOut'),
         fit: t('canvas', 'fitToScreen'),
         galaxyView: t('canvas', 'galaxyView'),
+        universeView: t('canvas', 'universeView'),
+        resizePanel: t('canvas', 'resizePanel'),
         trashHint: t('canvas', 'trashHint'),
 
         // --- panel ----------------------------------------------
@@ -107,6 +109,47 @@ export default async function WorkspacePage({
         starDensity: t('canvas', 'starDensity'),
         lensing: t('canvas', 'lensing'),
         reset: t('canvas', 'reset'),
+
+        // --- creating a body or a region ------------------------
+        // The two pickers need every name for everything they can make, so
+        // this is where the ten catalogues stop and the two dozen strings the
+        // dialogs actually show cross into the client.
+        chooseBody: t('canvas', 'chooseBody'),
+        chooseGalaxy: t('canvas', 'chooseGalaxy'),
+        create: t('common', 'create'),
+        cancel: t('common', 'cancel'),
+        random: t('canvas', 'random'),
+        name: t('canvas', 'galaxyName'),
+        shape: t('canvas', 'shape'),
+        familyWorld: t('canvas', 'familyWorld'),
+        familyStar: t('canvas', 'familyStar'),
+        familyFragment: t('canvas', 'familyFragment'),
+        sizeRelative: t('canvas', 'sizeRelative'),
+        bodyNames: {
+          terran: t('canvas', 'bodyTerran'),
+          gasGiant: t('canvas', 'bodyGasGiant'),
+          ringed: t('canvas', 'bodyRinged'),
+          iceGiant: t('canvas', 'bodyIceGiant'),
+          lava: t('canvas', 'bodyLava'),
+          desert: t('canvas', 'bodyDesert'),
+          barren: t('canvas', 'bodyBarren'),
+          star: t('canvas', 'bodyStar'),
+          comet: t('canvas', 'bodyComet'),
+          meteor: t('canvas', 'bodyMeteor'),
+          asteroid: t('canvas', 'bodyAsteroid'),
+        },
+        shapeNames: {
+          spiral: t('canvas', 'shapeSpiral'),
+          elliptical: t('canvas', 'shapeElliptical'),
+          cluster: t('canvas', 'shapeCluster'),
+          nebula: t('canvas', 'shapeNebula'),
+        },
+        coreNames: {
+          blackhole: t('canvas', 'coreBlackhole'),
+          sun: t('canvas', 'coreSun'),
+          pulsar: t('canvas', 'corePulsar'),
+          binary: t('canvas', 'coreBinary'),
+        },
 
         // Templates rather than finished strings: the counts are only known in
         // the browser, and shipping the translator to the client would drag all

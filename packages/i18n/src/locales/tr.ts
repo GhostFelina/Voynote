@@ -14,7 +14,7 @@ import type { Messages } from './en';
 const tr: Messages = {
   common: {
     appName: 'Voynote',
-    tagline: 'Notlarınız için nöral bir tuval.',
+    tagline: 'Notlarınız için bir evren.',
     save: 'Kaydet',
     saving: 'Kaydediliyor…',
     saved: 'Kaydedildi',
@@ -86,9 +86,9 @@ const tr: Messages = {
 
   landing: {
     heroBadge: 'Açık beta yayında',
-    heroTitle: 'Notlarınız, bir zihin gibi bağlı.',
+    heroTitle: 'Bildiğiniz her şey, bir gece göğü.',
     heroSubtitle:
-      'Voynote her notu bir nörona, her fikri bir bağlantıya dönüştürür. Uzaklaşın, düşüncenizin şeklini görün. Yakınlaşın, yazın.',
+      'Voynote her notu bir gök cismine, her klasörü bir galaksiye dönüştürür. Uzaklaşın, bildiğiniz her şeyin şeklini görün. Yaklaşın ve yazın.',
     heroCta: 'Düşünmeye başla',
     heroCtaSecondary: 'Canlı gör',
     heroNote: 'Başlaması ücretsiz. Kart gerekmez. Verileriniz sizde kalır.',
@@ -106,9 +106,9 @@ const tr: Messages = {
     featureCanvasBody:
       'Notu istediğiniz yere bırakın. Aralarına oklar çekin. Çerçevelerde gruplayın. Pano asla dolmaz ve düşünceniz ne kadar büyürse büyüsün asla takılmaz.',
 
-    featureGraphTitle: 'Nöral görünüm',
+    featureGraphTitle: 'Galaksi görünümü',
     featureGraphBody:
-      'Çizdiğiniz her bağlantı bir sinaps olur. Uzaklaştığınızda notlarınız yaşayan bir takımyıldıza dönüşür: merkezler daha parlak yanar, yalnız notlar tek başına durur, kümeler birbirini bulur.',
+      'Çizdiğiniz her bağlantı iki dünya arasında bir ışık çizgisidir. Uzaklaştığınızda notlarınız galaksilere ayrışır: yoğun bölgeler daha parlak yanar, yalnız düşünceler kıyıda savrulur, akraba olanlar aynı yörüngeye düşer.',
 
     featureLinkTitle: 'Her şeyi her şeye bağlayın',
     featureLinkBody:
@@ -301,14 +301,14 @@ const tr: Messages = {
     exitPresent: 'Sunumdan çık',
     selection_one: '{count} seçili',
     selection_other: '{count} seçili',
-    emptyTitle: 'Boş bir zihin',
-    emptyBody: 'İlk nöronunuzu oluşturmak için herhangi bir yere çift tıklayın.',
+    emptyTitle: 'Boş uzay',
+    emptyBody: 'İlk dünyanızı var etmek için herhangi bir yere çift tıklayın.',
     emptyShortcut: 'veya {key} tuşuna basın',
     dropHint: 'Not olarak eklemek için dosyaları buraya bırakın',
     connecting: 'Bağlamak için başka bir notun üzerinde bırakın',
     performanceNotice: 'Büyük pano — siz hareket ederken görseller sadeleştiriliyor.',
-    statsDrawn: '{total} nörondan {visible} tanesi çiziliyor',
-    statsNeurons: 'nöron',
+    statsDrawn: '{total} gök cisminden {visible} tanesi çiziliyor',
+    statsNeurons: 'gök cismi',
     galaxyView: 'Galaksi görünümü',
     newGalaxy: 'Yeni galaksi',
     galaxies: 'Galaksiler',
@@ -341,6 +341,37 @@ const tr: Messages = {
     restore: 'Geri getir',
     zoomTo: 'Yakınlaş',
     emptyTrash: 'Kalıcı sil',
+
+    // --- celestial bodies and regions --------------------------------
+    // The vocabulary the product actually uses now. A note is a body, a
+    // folder is a galaxy, and both are chosen rather than assigned.
+    universeView: 'Evren görünümü',
+    resizePanel: 'Bölmeyi yeniden boyutlandır',
+    chooseBody: 'Bir gök cismi seçin',
+    chooseGalaxy: 'Bir galaksi biçimlendirin',
+    random: 'Şaşırt beni',
+    galaxyName: 'Ad',
+    shape: 'Şekil',
+    body: 'Gök cismi',
+    sizeRelative: 'Standart bir dünyaya göre boyutu: %{percent}',
+    familyWorld: 'Dünyalar',
+    familyStar: 'Yıldızlar',
+    familyFragment: 'Parçalar',
+    bodyTerran: 'Okyanus dünyası',
+    bodyGasGiant: 'Gaz devi',
+    bodyRinged: 'Halkalı dev',
+    bodyIceGiant: 'Buz devi',
+    bodyLava: 'Erimiş dünya',
+    bodyDesert: 'Çöl dünyası',
+    bodyBarren: 'Havasız uydu',
+    bodyStar: 'Yıldız',
+    bodyComet: 'Kuyruklu yıldız',
+    bodyMeteor: 'Meteor',
+    bodyAsteroid: 'Asteroit',
+    shapeSpiral: 'Sarmal',
+    shapeElliptical: 'Eliptik',
+    shapeCluster: 'Küme',
+    shapeNebula: 'Bulutsu',
   },
 
   search: {
@@ -454,7 +485,7 @@ const tr: Messages = {
     themeDark: 'Koyu',
     themeLight: 'Açık',
     themeOledHint:
-      'Gerçek siyah — OLED ekranlarda pil tasarrufu sağlar ve nöronların parlamasını sağlar.',
+      'Gerçek siyah — OLED ekranlarda pil tasarrufu sağlar ve gök cisimlerinin karanlıkta yanmasını sağlar.',
     reduceMotion: 'Hareketi azalt',
     reduceMotionHint: 'Süzülen arka planı ve bağlantı animasyonlarını kapatır.',
     language: 'Dil',
@@ -557,8 +588,8 @@ const tr: Messages = {
   },
 
   onboarding: {
-    step1Title: 'Notlar birer nörondur',
-    step1Body: 'Oluşturmak için tuvale çift tıklayın. İstediğiniz yere sürükleyin.',
+    step1Title: 'Notlar birer dünyadır',
+    step1Body: 'Tuvale çift tıklayın ve ne olacağını seçin. İstediğiniz yere sürükleyin.',
     step2Title: 'Asıl mesele bağlantılar',
     step2Body:
       'Bir notun kenarından başka bir nota çekin. İlişki önemliyse ona bir ad verin.',

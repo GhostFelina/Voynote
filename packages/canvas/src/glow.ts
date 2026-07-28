@@ -34,7 +34,7 @@ export class GlowCache {
   /** Insertion-ordered keys, for cheap LRU-ish eviction. */
   private order: string[] = [];
 
-  constructor(private readonly createSurface: (size: number) => Surface) {}
+  constructor(private readonly createSurface: (width: number, height?: number) => Surface) {}
 
   /**
    * Get (or build) a glow sprite.
@@ -167,7 +167,7 @@ export class StarCache {
   private sprites = new Map<string, { canvas: Surface; radius: number }>();
   private order: string[] = [];
 
-  constructor(private readonly createSurface: (size: number) => Surface) {}
+  constructor(private readonly createSurface: (width: number, height?: number) => Surface) {}
 
   /**
    * @param color     Star temperature.

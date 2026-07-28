@@ -126,10 +126,12 @@ export function NeuralCanvas({
 
     const instance = new CanvasEngine(
       canvas,
-      (size) => {
+      // Square unless a height is asked for. The glow and star caches only ever
+      // want squares; the body textures are equirectangular and want 2:1.
+      (width, height) => {
         const surface = document.createElement('canvas');
-        surface.width = size;
-        surface.height = size;
+        surface.width = width;
+        surface.height = height ?? width;
         return surface;
       },
       {

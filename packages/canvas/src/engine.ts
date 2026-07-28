@@ -27,6 +27,7 @@
  */
 import {
   CANVAS,
+  bodyOf,
   buildGraph,
   galaxyAt,
   measureGalaxy,
@@ -196,7 +197,7 @@ export class CanvasEngine {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    createSurface: (size: number) => Surface,
+    createSurface: (width: number, height?: number) => Surface,
     callbacks: EngineCallbacks = {},
   ) {
     this.renderer = new NeuralRenderer(canvas, createSurface);
@@ -482,6 +483,11 @@ export class CanvasEngine {
       node.body = (note.contentText ?? '').slice(0, 240);
       node.color = note.style.color;
       node.intensity = note.style.intensity;
+      // Changing which world a note is drawn as is appearance, not structure:
+      // nothing indexed by geometry or topology moves, so it patches like a
+      // colour rather than forcing a rebuild. The sprite cache keys on
+      // `kind|seed`, so the new body is simply a different cache entry.
+      node.kind = bodyOf(note.style, note.id);
 
       // Ageing is derived from `updatedAt`, and editing a note resets it — so
       // a note visibly burns white again the moment you touch it.
@@ -576,12 +582,38 @@ export class CanvasEngine {
     }
 
     const radius = Math.max(260, reach * 0.7);
+
+    /*
+     * Derived once, then held.
+     *
+     * The position used to be recomputed from the board's extent on every call
+     * — and this is called whenever the galaxies are re-measured, which is
+     * whenever any note moves. So the hole drifted: dragging a note near the
+     * right-hand edge of the board pushed `maxX` out, and the wastebasket
+     * slid away from under the cursor mid-gesture. A fixed point in space that
+     * moves when you reach for it is the one thing it must not be.
+     *
+     * The derivation still runs the first time, because where it goes genuinely
+     * depends on where the galaxies are. After that only the radius tracks the
+     * board, which is safe: growing the hole in place does not move it.
+     */
+    this.gargantuaAnchor ??= { x: maxX + radius * 3.4, y: (minY + maxY) / 2 };
+
     this.gargantua = {
-      x: this.gargantuaPlacement?.x ?? maxX + radius * 3.4,
-      y: this.gargantuaPlacement?.y ?? (minY + maxY) / 2,
+      x: this.gargantuaPlacement?.x ?? this.gargantuaAnchor.x,
+      y: this.gargantuaPlacement?.y ?? this.gargantuaAnchor.y,
       radius,
     };
   }
+
+  /**
+   * Where the derivation first put the hole.
+   *
+   * Distinct from `gargantuaPlacement`, which records a *user* decision and
+   * survives a reset. This is only the memory of the first derivation, so that
+   * repeating it cannot produce a different answer.
+   */
+  private gargantuaAnchor: { x: number; y: number } | null = null;
 
   /**
    * Put Gargantua somewhere by hand.
@@ -597,6 +629,9 @@ export class CanvasEngine {
 
   /** Hand it back to the automatic placement. */
   resetGargantuaPosition(): void {
+    // Drop the remembered derivation as well, so a reset genuinely re-derives
+    // from the board as it is now rather than restoring where it once was.
+    this.gargantuaAnchor = null;
     this.gargantuaPlacement = null;
     this.placeGargantua();
     this.invalidate();
@@ -1339,6 +1374,71 @@ export class CanvasEngine {
     this.invalidate();
   }
 
+  /**
+   * The opening view: the whole universe, from as far out as it goes.
+   *
+   * Distinct from {@link fitToGalaxies} in two ways that both matter.
+   *
+   * It includes **Gargantua**. The hole sits deliberately outside the board, so
+   * a fit that only considers galaxies frames a view the wastebasket is not in
+   * — and the first thing a new user should understand about this canvas is
+   * that there is something out there. Framing everything except the one object
+   * that explains the space is a strange way to introduce it.
+   *
+   * And it goes **further out**. `fitToGalaxies` caps at the zoom where notes
+   * stop being individually drawn, which is the right cap for a button labelled
+   * "galaxy view" — you press it to get back to the regions. The opening frame
+   * wants the step beyond that: everything at once, small, with space around it,
+   * so the first impression is the scale of the thing rather than its contents.
+   *
+   * Nothing is animated by default. An opening camera move looks like a title
+   * sequence the first time and like latency every time after, and this runs on
+   * every load.
+   */
+  fitToUniverse(animate = false): void {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (const galaxy of this.galaxies) {
+      if (galaxy.deletedAt) continue;
+      minX = Math.min(minX, galaxy.x - galaxy.radius);
+      maxX = Math.max(maxX, galaxy.x + galaxy.radius);
+      minY = Math.min(minY, galaxy.y - galaxy.radius * 0.82);
+      maxY = Math.max(maxY, galaxy.y + galaxy.radius * 0.82);
+    }
+
+    // The hole, and the influence around it — its lensing reaches well past the
+    // shadow, and cropping that is what makes it look pasted on rather than
+    // present.
+    if (this.gargantua) {
+      const reach = this.gargantua.radius * GARGANTUA_FRAME_REACH;
+      minX = Math.min(minX, this.gargantua.x - reach);
+      maxX = Math.max(maxX, this.gargantua.x + reach);
+      minY = Math.min(minY, this.gargantua.y - reach);
+      maxY = Math.max(maxY, this.gargantua.y + reach);
+    }
+
+    if (!Number.isFinite(minX)) {
+      this.fitToContent(animate);
+      return;
+    }
+
+    this.viewport.fit(
+      { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+      {
+        // Generous, because the point of this frame is the emptiness as much as
+        // the contents. A universe cropped tight to its own objects is a
+        // diagram of them.
+        padding: 220,
+        maxZoom: CANVAS.LOD_CLUSTER_THRESHOLD * 0.55,
+        animate,
+      },
+    );
+    this.invalidate();
+  }
+
   onWheel(screen: Point, deltaX: number, deltaY: number, deltaMode: number, ctrlKey: boolean): void {
     // Trackpad pinch arrives as wheel + ctrlKey; a plain two-finger scroll
     // should pan, which is what users of every other canvas app expect.
@@ -1538,15 +1638,46 @@ export class CanvasEngine {
 }
 
 /** How long a birth animation runs, in milliseconds. */
-const BIRTH_MS = 900;
+/**
+ * How long a formation animation runs.
+ *
+ * Two and a bit seconds, where it used to be nine hundred milliseconds. The
+ * short version was long enough to *notice* a new note and far too short to
+ * watch one form — and watching it form is the point: the disc has to sweep in,
+ * collapse, and ignite, and each of those needs to be a distinct beat rather
+ * than a blur. Nobody creates notes fast enough for this to be in the way.
+ */
+const BIRTH_MS = 2200;
 
 /**
  * Minimum gap between clock-driven frames, in milliseconds.
  *
- * 33ms is 30fps. Everything ambient on this canvas moves slowly enough that
- * the halving is invisible, and it halves idle CPU.
+ * Was 33 — 30fps — on the reasoning that everything ambient moves slowly enough
+ * that the halving is invisible. It is not invisible, and the way it failed is
+ * instructive: on load a burst of state changes (data, galaxies, the opening
+ * fit, the first resize) marks the board dirty every frame, so it runs at the
+ * full rate and looks superb. A few seconds later it settles, the only frames
+ * left are ambient, and the whole canvas *drops to half rate in one step* —
+ * which reads as the app getting worse the longer you look at it. Reported
+ * exactly that way: "beautiful when it opens, then the motion falls off".
+ *
+ * A steady 60 costs more than a steady 30, but the measured frame is 16.7ms
+ * median with zero frames over 33, so the budget is there. And the loop still
+ * idles completely when nothing is animating, which is where the real saving
+ * always was — not in halving the rate of frames that had to be drawn anyway.
  */
-const AMBIENT_FRAME_MS = 33;
+const AMBIENT_FRAME_MS = 16;
+
+/**
+ * How much of Gargantua's surroundings the opening frame includes, as a
+ * multiple of its radius.
+ *
+ * The shadow is only the middle of the object. Its lensed sky and accretion
+ * disc reach roughly two and a half radii out, and a frame cropped to the
+ * shadow alone cuts the disc in half — which reads as a rendering error rather
+ * than as a composition.
+ */
+const GARGANTUA_FRAME_REACH = 2.6;
 
 function now(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();

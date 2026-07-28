@@ -73,9 +73,13 @@ export function GargantuaLayerView({
     const frame = (now: number) => {
       handle = requestAnimationFrame(frame);
 
-      // 30fps. The disc turns slowly enough that nobody can tell, and this is
-      // the most expensive shader on the page.
-      if (now - lastDraw < 32) return;
+      // Full rate, matching the 2D board. This was 30fps on the same "nobody
+      // can tell" reasoning the engine used, and it failed the same way: the
+      // hole is the most conspicuously *moving* object on the canvas, so it is
+      // the first place a halved rate shows. It stays cheap because the canvas
+      // is sized to the hole's influence box and carries a hard pixel budget —
+      // the cost is bounded by area, not by frame rate.
+      if (now - lastDraw < 15) return;
       lastDraw = now;
 
       const instance = engineRef.current;
@@ -87,7 +91,24 @@ export function GargantuaLayerView({
 
       const viewport = instance.viewport;
       const centre = viewport.toScreen(hole.x, hole.y);
-      const radius = hole.radius * viewport.zoom;
+
+      /*
+       * A floor on the drawn size, in screen pixels.
+       *
+       * Sized purely by zoom, the hole is an object of a fixed extent in world
+       * space — which is correct physics and a broken interface, because the
+       * board's own opening frame is far enough out that the hole comes to a
+       * couple of pixels and simply is not there. The one landmark that tells
+       * you the space has an edge was invisible in the one view that shows you
+       * the whole space.
+       *
+       * So the *position* stays exact and only the *radius* is floored. This is
+       * the same rule the galactic cores follow: an object you are meant to
+       * recognise is clamped in screen pixels, never in world units, or it
+       * stops being recognisable at exactly the distances you look from.
+       */
+      const MIN_SCREEN_RADIUS = 15;
+      const radius = Math.max(MIN_SCREEN_RADIUS, hole.radius * viewport.zoom);
       /*
        * 1.15x the influence radius, not 1.0.
        *
@@ -111,8 +132,9 @@ export function GargantuaLayerView({
       const width = right - left;
       const height = bottom - top;
 
-      // Off screen, or shrunk past the point of being a picture of anything.
-      if (width <= 2 || height <= 2 || radius < 0.4) {
+      // Off screen. The radius can no longer shrink past being a picture of
+      // anything — see the floor above — so only the box needs testing.
+      if (width <= 2 || height <= 2) {
         canvas.style.display = 'none';
         return;
       }

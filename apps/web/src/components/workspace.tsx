@@ -5,32 +5,35 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_GARGANTUA, type CanvasEngine } from '@voynote/canvas';
 import {
   galaxyAt,
-  nextGalaxyStyle,
   placeInGalaxy,
   stellarForId,
   suggestGalaxyPosition,
   uuid,
 } from '@voynote/core';
-import type { Edge, Galaxy, HitTarget, Note, Point } from '@voynote/core';
+import type { CelestialBody, Edge, Galaxy, HitTarget, Note, Point } from '@voynote/core';
 
 import { usePersistentAppearance } from '~/lib/appearance';
 import { buildDemoBoard } from '~/lib/demo-data';
 
+import { BodyPicker, type BodyPickerStrings } from './body-picker';
 import { CanvasControls, DEFAULT_FIELD, type CanvasControlStrings } from './canvas-controls';
 import { ContextMenu, type MenuItem } from './context-menu';
+import { GalaxyCreator, type GalaxyCreatorStrings, type GalaxyDraft } from './galaxy-creator';
 import { GargantuaLayerView } from './gargantua-layer';
 import { NeuralCanvas } from './neural-canvas';
 import { NotePanel, type NotePanelStrings } from './note-panel';
+import { SplitHandle, useSplit } from './split';
 
 /**
  * The workspace: canvas on the left, notes on the right.
  *
- * The split is 75/25 and fixed. It is not a resizable pane, because the two
- * sides are not competing for the same job — the canvas answers *where a
- * thought sits and what it touches*, the panel answers *what it says*. A
- * quarter is enough for comfortable prose at this type size, and three
- * quarters is enough for the graph to still read as a graph. Letting people
- * drag it mostly produces layouts where one side is useless.
+ * The split **starts** at 75/25 and moves anywhere the user puts it, including
+ * all the way to either end. The default is unchanged and still defensible — a
+ * quarter is comfortable prose at this type size, three quarters still reads as
+ * a sky. What changed is the claim that the default should be the only option:
+ * arranging a board wants the whole screen for the canvas, and writing the note
+ * a world holds wants the whole screen for the text, and those are the same
+ * person ten seconds apart. See `split.tsx`.
  *
  * Below `lg` the split collapses: on a phone the canvas is the whole screen
  * and the panel slides over it, because 25% of 390px is not a text editor.
@@ -52,8 +55,14 @@ import { NotePanel, type NotePanelStrings } from './note-panel';
  * memoisation would save it.
  */
 
-export interface WorkspaceStrings extends NotePanelStrings, CanvasControlStrings {
+export interface WorkspaceStrings
+  extends NotePanelStrings,
+    CanvasControlStrings,
+    BodyPickerStrings,
+    GalaxyCreatorStrings {
   canvasLabel: string;
+  universeView: string;
+  resizePanel: string;
   zoomIn: string;
   zoomOut: string;
   fit: string;
@@ -82,6 +91,20 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   const [zoom, setZoom] = useState(1);
   const [panelOpen, setPanelOpen] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; target: HitTarget } | null>(null);
+
+  /**
+   * Which creation dialog is open, and where the thing will go.
+   *
+   * One piece of state for both, because they are mutually exclusive by
+   * construction — you are either naming a region or choosing a world, never
+   * both — and two independent booleans would permit a state that must not
+   * exist.
+   */
+  const [creating, setCreating] = useState<
+    { kind: 'note'; galaxyId: string | null; at?: Point } | { kind: 'galaxy' } | null
+  >(null);
+
+  const split = useSplit();
 
   // How loud the field is drawn. Kept in state so the sliders re-render only
   // the options object, not the board — and kept in storage so a refresh does
@@ -129,7 +152,10 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
       const instance = engine.current;
       attempts++;
       if (instance && instance.viewport.width > 0) {
-        instance.fitToGalaxies(false);
+        // The whole universe, from as far out as it goes — galaxies, and the
+        // hole past them. Opening on anything closer means the first thing you
+        // see is a detail of a place you have not been shown yet.
+        instance.fitToUniverse(false);
         return;
       }
       if (attempts < 120) handle = requestAnimationFrame(attempt);
@@ -144,6 +170,19 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   /* ---------------------------------------------------------------- */
 
   /**
+   * Ask what the new note should be, then make it.
+   *
+   * Split into two steps because the choice has to happen *before* the note
+   * exists: a body's surface is generated from the note's own id, so the picker
+   * mints that id, previews with it, and hands it back. Creating first and
+   * restyling afterwards would mean the world you chose and the world you got
+   * were different worlds.
+   */
+  const requestNote = useCallback((galaxyId: string | null, at?: Point) => {
+    setCreating({ kind: 'note', galaxyId, at });
+  }, []);
+
+  /**
    * Make a note.
    *
    * Placed inside the given galaxy if there is one, otherwise at the centre of
@@ -151,8 +190,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
    * puts it somewhere you are not looking.
    */
   const createNote = useCallback(
-    (galaxyId: string | null, at?: Point) => {
-      const id = uuid();
+    (id: string, body: CelestialBody, galaxyId: string | null, at?: Point) => {
       const galaxy = galaxyId ? galaxies.find((g) => g.id === galaxyId) : null;
       const template = notes[0];
       if (!template) return;
@@ -188,6 +226,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
         galaxyId: galaxy?.id ?? null,
         style: {
           ...template.style,
+          body,
           shape: 'capsule',
           color: galaxy?.color ?? template.style.color,
           glow: stellarForId(id),
@@ -200,14 +239,17 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
       setNotes((current) => [...current, note]);
       setSelectedNoteId(id);
       setPanelOpen(true);
+      setCreating(null);
 
-      // Announce it on the canvas so you can see where it landed. On a board
-      // of a hundred points, a note that simply exists on the next frame is
+      // Announce it on the canvas so you can watch it form. On a board of a
+      // hundred points, a note that simply exists on the next frame is
       // indistinguishable from one that was always there.
       requestAnimationFrame(() => engine.current?.announceBirth(id));
     },
     [galaxies, notes],
   );
+
+  const requestGalaxy = useCallback(() => setCreating({ kind: 'galaxy' }), []);
 
   /**
    * Make a galaxy.
@@ -216,39 +258,47 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
    * never lands on top of an old one and the board grows outward in a way that
    * still frames sensibly.
    */
-  const createGalaxy = useCallback(() => {
-    const style = nextGalaxyStyle(galaxies.length);
-    const position = suggestGalaxyPosition(galaxies);
-    const id = uuid();
+  const createGalaxy = useCallback(
+    (draft: GalaxyDraft) => {
+      const position = suggestGalaxyPosition(galaxies);
+      const id = uuid();
 
-    const galaxy: Galaxy = {
-      id,
-      boardId: notes[0]?.boardId ?? uuid(),
-      name: `${strings.newGalaxy} ${galaxies.length + 1}`,
-      color: style.color,
-      icon: style.icon,
-      shape: style.shape,
-      x: position.x,
-      y: position.y,
-      radius: 380,
-      rotation: galaxies.length * 0.7,
-      isCollapsed: false,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      deletedAt: null,
-      rev: 1,
-    };
+      const galaxy: Galaxy = {
+        id,
+        boardId: notes[0]?.boardId ?? uuid(),
+        name: draft.name,
+        color: draft.color,
+        // The icon is vestigial — nothing on the canvas draws it any more, the
+        // shape and the core say what a region is. Kept because the record
+        // still carries it and the panel still lists it.
+        icon: '\u2726',
+        shape: draft.shape,
+        // Explicit, so it is a decision rather than a hash of the id.
+        core: draft.core,
+        x: position.x,
+        y: position.y,
+        radius: 380,
+        rotation: galaxies.length * 0.7,
+        isCollapsed: false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        deletedAt: null,
+        rev: 1,
+      };
 
-    setGalaxies((current) => [...current, galaxy]);
-    setSelectedGalaxyId(id);
-    setSelectedNoteId(null);
-    setPanelOpen(true);
+      setGalaxies((current) => [...current, galaxy]);
+      setSelectedGalaxyId(id);
+      setSelectedNoteId(null);
+      setPanelOpen(true);
+      setCreating(null);
 
-    requestAnimationFrame(() => {
-      engine.current?.announceBirth(id);
-      engine.current?.zoomToGalaxy(id, true);
-    });
-  }, [galaxies, notes, strings.newGalaxy]);
+      requestAnimationFrame(() => {
+        engine.current?.announceBirth(id);
+        engine.current?.zoomToGalaxy(id, true);
+      });
+    },
+    [galaxies, notes],
+  );
 
   /* ---------------------------------------------------------------- */
   /* Editing                                                           */
@@ -454,9 +504,9 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
 
   const handleCanvasDoubleClick = useCallback(
     (world: Point) => {
-      createNote(galaxyAt(world, galaxies)?.id ?? null, world);
+      requestNote(galaxyAt(world, galaxies)?.id ?? null, world);
     },
-    [createNote, galaxies],
+    [requestNote, galaxies],
   );
 
   const handleSelectionChange = useCallback((ids: string[]) => {
@@ -551,7 +601,7 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           label: strings.zoomTo,
           onSelect: () => engine.current?.zoomToGalaxy(id, true),
         },
-        { id: 'note', label: strings.newNote, onSelect: () => createNote(id) },
+        { id: 'note', label: strings.newNote, onSelect: () => requestNote(id) },
         {
           id: 'delete',
           label: strings.deleteGalaxy,
@@ -562,15 +612,29 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
     }
 
     return [
-      { id: 'note', label: strings.newNote, onSelect: () => createNote(null) },
-      { id: 'galaxy', label: strings.newGalaxy, onSelect: createGalaxy },
+      { id: 'note', label: strings.newNote, onSelect: () => requestNote(null) },
+      { id: 'galaxy', label: strings.newGalaxy, onSelect: requestGalaxy },
       {
         id: 'fit',
         label: strings.galaxyView,
         onSelect: () => engine.current?.fitToGalaxies(true),
       },
+      {
+        id: 'universe',
+        label: strings.universeView,
+        onSelect: () => engine.current?.fitToUniverse(true),
+      },
     ];
-  }, [menu, strings, selectNote, selectGalaxy, createNote, createGalaxy, deleteNote, deleteGalaxy]);
+  }, [
+    menu,
+    strings,
+    selectNote,
+    selectGalaxy,
+    requestNote,
+    requestGalaxy,
+    deleteNote,
+    deleteGalaxy,
+  ]);
 
   const liveNotes = useMemo(() => notes.filter((note) => !note.deletedAt), [notes]);
   const liveGalaxies = useMemo(
@@ -579,11 +643,24 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
   );
 
   return (
-    <div className="flex h-[calc(100dvh-4rem)] w-full overflow-hidden bg-void">
+    <div
+      ref={split.containerRef}
+      className="flex h-[calc(100dvh-4rem)] w-full overflow-hidden bg-void"
+    >
       {/* ------------------------------------------------------------ */}
-      {/* Canvas — three quarters                                       */}
+      {/* Canvas — everything the panel is not using                     */}
       {/* ------------------------------------------------------------ */}
-      <div className="relative min-w-0 flex-1" ref={canvasHost}>
+      {/*
+        Hidden outright rather than merely squeezed once the panel takes the
+        whole width. A zero-width canvas still resizes, still renders, and still
+        holds its WebGL context — so "the editor is full screen" would otherwise
+        mean "the editor is full screen *and* a hidden board is repainting
+        behind it".
+      */}
+      <div
+        className={`relative min-w-0 flex-1 ${split.percent >= 100 ? 'hidden' : ''}`}
+        ref={canvasHost}
+      >
         <NeuralCanvas
           notes={liveNotes}
           edges={edges}
@@ -651,6 +728,13 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
             <ellipse cx="10" cy="10" rx="7" ry="3.4" />
             <circle cx="10" cy="10" r="1.6" />
           </IconButton>
+          <IconButton
+            label={strings.universeView}
+            onClick={() => engine.current?.fitToUniverse(true)}
+          >
+            <circle cx="10" cy="10" r="7.2" />
+            <circle cx="10" cy="10" r="2.6" />
+          </IconButton>
         </div>
 
         <p className="pointer-events-none absolute bottom-4 right-4 max-w-[18rem] text-right font-mono text-[11px] leading-relaxed text-ink-dim">
@@ -672,12 +756,25 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
       </div>
 
       {/* ------------------------------------------------------------ */}
-      {/* Panel — one quarter                                           */}
+      {/* The divider                                                   */}
       {/* ------------------------------------------------------------ */}
+      <SplitHandle split={split} label={strings.resizePanel} />
+
+      {/* ------------------------------------------------------------ */}
+      {/* Panel — a quarter by default, anything by choice               */}
+      {/* ------------------------------------------------------------ */}
+      {/*
+        The width is applied inline because it is a *value*, not a state: no
+        finite set of Tailwind classes covers every percentage a drag can
+        produce. Below `lg` the inline width is ignored — the element is fixed
+        and slides over the canvas instead, because a split pane on a phone is
+        two unusable columns.
+      */}
       <div
-        className={`fixed inset-y-0 right-0 z-40 w-[min(88vw,26rem)] transition-transform duration-300 ease-out lg:static lg:z-auto lg:w-[25%] lg:min-w-[20rem] lg:max-w-[30rem] lg:translate-x-0 ${
+        style={split.percent > 0 ? { ['--panel-width' as string]: `${split.percent}%` } : undefined}
+        className={`fixed inset-y-0 right-0 z-40 w-[min(88vw,26rem)] transition-transform duration-300 ease-out lg:static lg:z-auto lg:w-[var(--panel-width,25%)] lg:translate-x-0 lg:transition-none ${
           panelOpen ? 'translate-x-0' : 'translate-x-full'
-        }`}
+        } ${split.percent <= 0 ? 'lg:hidden' : ''}`}
       >
         <NotePanel
           strings={strings}
@@ -691,8 +788,8 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
           onSelectNote={selectNote}
           onSelectGalaxy={selectGalaxy}
           onChangeNote={changeNote}
-          onCreateNote={createNote}
-          onCreateGalaxy={createGalaxy}
+          onCreateNote={requestNote}
+          onCreateGalaxy={requestGalaxy}
           onDeleteNote={deleteNote}
           onMoveNote={moveNote}
           onStyleNote={styleNote}
@@ -705,6 +802,23 @@ export function Workspace({ strings, locale }: { strings: WorkspaceStrings; loca
 
       {menu ? (
         <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />
+      ) : null}
+
+      {creating?.kind === 'note' ? (
+        <BodyPicker
+          strings={strings}
+          onClose={() => setCreating(null)}
+          onCreate={(id, body) => createNote(id, body, creating.galaxyId, creating.at)}
+        />
+      ) : null}
+
+      {creating?.kind === 'galaxy' ? (
+        <GalaxyCreator
+          strings={strings}
+          existingCount={liveGalaxies.length}
+          onClose={() => setCreating(null)}
+          onCreate={createGalaxy}
+        />
       ) : null}
 
       {/* Scrim behind the sliding panel on small screens. */}

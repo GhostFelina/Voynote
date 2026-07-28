@@ -33,7 +33,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * with it, and a key we no longer have is simply ignored.
  */
 
-const PREFIX = 'voynote.appearance.v1.';
+/**
+ * Storage prefix, versioned.
+ *
+ * Bumped to v2 when the Gargantua grade changed shape: `bloom` had defaulted to
+ * 0.15, and under that setting the hole renders as nothing at all (see
+ * `DEFAULT_GARGANTUA`). Changing the default alone fixes nothing for anyone who
+ * has already loaded the board once — a stored value wins over a default, which
+ * is the entire point of storing it, so every existing session would have kept
+ * the broken grade forever with no way to discover why.
+ *
+ * Bumping the prefix retires those grades in one step. Losing a slider position
+ * is a small cost; an invisible black hole that no amount of reloading fixes is
+ * not a small cost.
+ */
+const PREFIX = 'voynote.appearance.v2.';
 
 /**
  * `T` is `object` rather than `Record<string, string | number | boolean | null>`

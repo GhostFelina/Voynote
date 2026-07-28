@@ -10,7 +10,7 @@ import type { Messages } from './en';
 const de: Messages = {
   common: {
     appName: 'Voynote',
-    tagline: 'Eine neuronale Leinwand für deine Notizen.',
+    tagline: 'Ein Universum für deine Notizen.',
     save: 'Speichern',
     saving: 'Wird gespeichert…',
     saved: 'Gespeichert',
@@ -82,9 +82,9 @@ const de: Messages = {
 
   landing: {
     heroBadge: 'Jetzt in der offenen Beta',
-    heroTitle: 'Deine Notizen, verdrahtet wie ein Kopf.',
+    heroTitle: 'Alles, was du weißt, als Nachthimmel.',
     heroSubtitle:
-      'Voynote macht aus jeder Notiz ein Neuron und aus jeder Idee eine Verbindung. Zoom raus und sieh die Form deines Denkens. Zoom rein und schreib.',
+      'Voynote macht aus jeder Notiz eine Welt und aus jedem Ordner eine Galaxie. Zieh dich zurück und sieh die Form all dessen, was du weißt. Flieg hinein und schreib.',
     heroCta: 'Anfangen zu denken',
     heroCtaSecondary: 'In Bewegung sehen',
     heroNote: 'Kostenlos starten. Keine Kreditkarte. Deine Daten bleiben deine.',
@@ -102,9 +102,9 @@ const de: Messages = {
     featureCanvasBody:
       'Setz eine Notiz irgendwohin. Zieh Pfeile dazwischen. Fass sie in Rahmen zusammen. Dem Board geht nie der Platz aus und es ruckelt nie, egal wie groß dein Denken wird.',
 
-    featureGraphTitle: 'Die neuronale Ansicht',
+    featureGraphTitle: 'Die Galaxienansicht',
     featureGraphBody:
-      'Jede Verbindung, die du ziehst, wird zur Synapse. Zoom raus und deine Notizen erscheinen als lebendige Konstellation: Knotenpunkte leuchten heller, Einzelgänger stehen allein, Cluster finden zueinander.',
+      'Jede Verbindung, die du ziehst, ist eine Lichtlinie zwischen zwei Welten. Zieh dich zurück und deine Notizen lösen sich in Galaxien auf: dichte Regionen brennen heller, einsame Gedanken treiben am Rand, verwandte fallen in dieselbe Umlaufbahn.',
 
     featureLinkTitle: 'Verbinde alles mit allem',
     featureLinkBody:
@@ -301,14 +301,14 @@ const de: Messages = {
     exitPresent: 'Präsentation beenden',
     selection_one: '{count} ausgewählt',
     selection_other: '{count} ausgewählt',
-    emptyTitle: 'Ein leerer Kopf',
-    emptyBody: 'Doppelklick irgendwohin, um dein erstes Neuron zu erzeugen.',
+    emptyTitle: 'Leerer Raum',
+    emptyBody: 'Doppelklick irgendwohin, um deine erste Welt entstehen zu lassen.',
     emptyShortcut: 'oder drück {key}',
     dropHint: 'Dateien hier ablegen, um sie als Notizen hinzuzufügen',
     connecting: 'Auf einer anderen Notiz loslassen, um zu verbinden',
     performanceNotice: 'Großes Board — während der Bewegung wird vereinfacht gezeichnet.',
     statsDrawn: '{visible} von {total} gezeichnet',
-    statsNeurons: 'Neuronen',
+    statsNeurons: 'Welten',
     galaxyView: 'Galaxienansicht',
     newGalaxy: 'Neue Galaxie',
     galaxies: 'Galaxien',
@@ -341,6 +341,37 @@ const de: Messages = {
     restore: 'Wiederherstellen',
     zoomTo: 'Heranzoomen',
     emptyTrash: 'Endgültig löschen',
+
+    // --- celestial bodies and regions --------------------------------
+    // The vocabulary the product actually uses now. A note is a body, a
+    // folder is a galaxy, and both are chosen rather than assigned.
+    universeView: 'Universumsansicht',
+    resizePanel: 'Bereich anpassen',
+    chooseBody: 'Himmelskörper wählen',
+    chooseGalaxy: 'Galaxie gestalten',
+    random: 'Überrasch mich',
+    galaxyName: 'Bezeichnung',
+    shape: 'Form',
+    body: 'Körper',
+    sizeRelative: 'Größe im Vergleich zu einer Standardwelt: {percent} %',
+    familyWorld: 'Welten',
+    familyStar: 'Sterne',
+    familyFragment: 'Fragmente',
+    bodyTerran: 'Ozeanwelt',
+    bodyGasGiant: 'Gasriese',
+    bodyRinged: 'Ringplanet',
+    bodyIceGiant: 'Eisriese',
+    bodyLava: 'Lavawelt',
+    bodyDesert: 'Wüstenwelt',
+    bodyBarren: 'Kahler Mond',
+    bodyStar: 'Stern',
+    bodyComet: 'Komet',
+    bodyMeteor: 'Meteor',
+    bodyAsteroid: 'Asteroid',
+    shapeSpiral: 'Spirale',
+    shapeElliptical: 'Elliptisch',
+    shapeCluster: 'Sternhaufen',
+    shapeNebula: 'Nebel',
   },
 
   search: {
@@ -454,7 +485,7 @@ const de: Messages = {
     themeDark: 'Dunkel',
     themeLight: 'Hell',
     themeOledHint:
-      'Echtes Schwarz — spart Strom auf OLED-Displays und lässt die Neuronen leuchten.',
+      'Echtes Schwarz — spart Strom auf OLED-Displays und lässt die Welten davor brennen.',
     reduceMotion: 'Bewegung reduzieren',
     reduceMotionHint: 'Schaltet den driftenden Hintergrund und die Verbindungsanimationen ab.',
     language: 'Sprache',
@@ -558,8 +589,8 @@ const de: Messages = {
   },
 
   onboarding: {
-    step1Title: 'Notizen sind Neuronen',
-    step1Body: 'Doppelklick auf die Leinwand erzeugt eine. Zieh sie hin, wo du willst.',
+    step1Title: 'Notizen sind Welten',
+    step1Body: 'Doppelklick auf die Leinwand, dann wähle, was daraus wird. Zieh sie hin, wo du willst.',
     step2Title: 'Die Verbindungen sind der Punkt',
     step2Body: 'Zieh vom Rand einer Notiz zu einer anderen. Benenne sie, wenn die Beziehung zählt.',
     step3Title: 'Zoom raus, um die Form zu sehen',

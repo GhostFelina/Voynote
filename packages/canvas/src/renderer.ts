@@ -20,13 +20,97 @@
  *     one notch. Nobody can read text that is moving, and the frame budget is
  *     better spent staying at 60 fps.
  */
-import { CANVAS, anchorPoint, bezierPoint, coreOf, edgeCurve } from '@voynote/core';
-import type { Galaxy, GalaxyCore, Graph, GraphEdge, GraphNode, Point } from '@voynote/core';
+import { CANVAS, anchorPoint, bezierPoint, coreOf, edgeCurve, specOf } from '@voynote/core';
+import type {
+  BodySpec,
+  Galaxy,
+  GalaxyCore,
+  Graph,
+  GraphEdge,
+  GraphNode,
+  Point,
+} from '@voynote/core';
 
+import {
+  BodyCache,
+  drawCometTail,
+  drawIrregular,
+  drawRings,
+  drawSlices,
+  limb,
+  shade,
+} from './bodies';
 import { GlowCache, StarCache, parseColor, rgba } from './glow';
 import type { Viewport } from './viewport';
 
 export type Surface = HTMLCanvasElement | OffscreenCanvas;
+
+/* ------------------------------------------------------------------ */
+/* Body sizing                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * How large a standard world is, in world units.
+ *
+ * A note's stored `width`/`height` are the dimensions of the box it used to be
+ * drawn as, and they are still what the hit-test and the galaxy measurement
+ * use. A body's size is deliberately *not* derived from them: a note whose box
+ * happened to be dragged wider is not a larger planet, and letting an editing
+ * artefact change the mass of an object in the sky would be nonsense.
+ */
+const BODY_WORLD_RADIUS = 46;
+
+/**
+ * Screen radius at which a note stops being a point and becomes a world.
+ *
+ * Nine pixels is where a disc first has an inside — below it there is no room
+ * for a terminator, and a shaded eight-pixel circle is a slightly dirty dot.
+ * With the default body radius this lands at roughly zoom 0.2, just past the
+ * point where individual notes separate from their galaxy.
+ */
+const BODY_LOD_PX = 9;
+
+/** Fraction of `BODY_LOD_PX` at which the point begins handing over. */
+const BODY_FADE_START = 0.6;
+
+/**
+ * Screen radius at which the cached disc gives way to the live sphere.
+ *
+ * Below this, rotation moves features by less than a pixel per second and the
+ * forty-slice sphere is forty draw calls spent reproducing one blit.
+ */
+const BODY_DETAIL_PX = 26;
+
+/**
+ * Ring geometry, shared by every ringed body.
+ *
+ * Constant rather than per-body on purpose. Rings form in a planet's
+ * equatorial plane, and the planets of one system share an ecliptic — giving
+ * each its own tilt would say every ringed world formed in isolation, which
+ * reads as a set of stickers rather than as a system.
+ */
+const RING_TILT = 0.28;
+const RING_ROTATION = -0.22;
+
+/**
+ * Parallax sheets in the deep sky.
+ *
+ * Three, not two. Two sheets give depth but the eye resolves them as
+ * *foreground and background* — a flat cut-out in front of another flat
+ * cut-out. The third is what turns a pair of planes into a volume, and it is
+ * the cheapest depth cue available: one more blit per tile.
+ */
+const SKY_LAYERS = 3;
+
+/**
+ * How long a formation animation runs, in milliseconds.
+ *
+ * Must match `BIRTH_MS` in the engine, which is what decides when to stop
+ * scheduling frames for it. The renderer owns the *shape* of the animation and
+ * the engine owns its *lifetime*; a mismatch shows up as an animation that
+ * either freezes before it finishes or holds the loop open after it has.
+ */
+const BIRTH_DURATION = 2200;
 
 export interface RenderOptions {
   background: 'void' | 'grid' | 'dots' | 'nebula';
@@ -278,8 +362,17 @@ export interface RenderStats {
 export class NeuralRenderer {
   private ctx: CanvasRenderingContext2D;
   private glow: GlowCache;
-  /** Spiked star sprites, used for neurons at galaxy zoom. */
+  /** Spiked star sprites, used for notes at galaxy zoom. */
   private stars: StarCache;
+  /**
+   * Generated worlds.
+   *
+   * Separate from the two caches above because what it holds is a different
+   * kind of thing: a glow sprite is a fixed picture parameterised by colour and
+   * size, a body texture is a *unique* surface generated for one note and
+   * meaningless for any other.
+   */
+  private bodies: BodyCache;
 
   /** Device pixel ratio, capped — see `resize`. */
   private dpr = 1;
@@ -344,14 +437,14 @@ export class NeuralRenderer {
   private labelLayouts = new Map<string, { offsets: number[]; width: number }>();
 
   /** Kept so caches can be rebuilt on demand. */
-  private readonly createSurface: (size: number) => Surface;
+  private readonly createSurface: (width: number, height?: number) => Surface;
 
   /** Resolved at the top of every frame from `options.theme`. */
   private palette: CanvasPalette = PALETTES.oled;
 
   constructor(
     private readonly canvas: Surface,
-    createSurface: (size: number) => Surface,
+    createSurface: (width: number, height?: number) => Surface,
   ) {
     const ctx = canvas.getContext('2d', { alpha: false }) as CanvasRenderingContext2D | null;
     if (!ctx) throw new Error('Canvas2D context unavailable');
@@ -359,6 +452,7 @@ export class NeuralRenderer {
     this.createSurface = createSurface;
     this.glow = new GlowCache(createSurface);
     this.stars = new StarCache(createSurface);
+    this.bodies = new BodyCache(createSurface);
   }
 
   /**
@@ -385,6 +479,13 @@ export class NeuralRenderer {
     // the theme itself, so adding a theme is one entry in `PALETTES` instead of
     // a branch in a dozen methods.
     this.palette = PALETTES[opts.theme] ?? PALETTES.oled;
+
+    // Restores this frame's allowance for generating new worlds. See the note
+    // on budgeting in `bodies.ts`: a pan that brings forty unseen notes into
+    // view generates two of them now and the rest over the next twenty frames,
+    // which nobody can see, instead of all forty in one frame, which everybody
+    // can.
+    this.bodies.beginFrame();
 
     this.stats.drawCalls = 0;
 
@@ -442,6 +543,16 @@ export class NeuralRenderer {
      * is where it sits and what it touches.
      */
     this.drawStars(ctx, viewport, opts);
+
+    /*
+     * ...and the worlds those points resolve into.
+     *
+     * After the stars rather than instead of them: the two passes cross-fade
+     * over a band of zoom, so for part of the range both are drawing the same
+     * note and the world has to be the one on top. Before the galaxy overlay,
+     * so a core still occludes anything that drifts across it.
+     */
+    this.drawBodies(ctx, viewport, opts);
 
     // Galactic cores and labels go last.
     //
@@ -636,8 +747,9 @@ export class NeuralRenderer {
     if (this.skyTiles.length === 0) return;
 
     const TILE = 512;
-    // Far layer first, so the near one composites over it.
-    const parallax = [0.04, 0.11];
+    // Far layer first, so the nearer ones composite over it.
+    const parallax = [0.02, 0.06, 0.13];
+    const baseAlpha = [0.62, 0.8, 1];
 
     ctx.save();
     ctx.globalCompositeOperation = this.palette.additive;
@@ -652,7 +764,20 @@ export class NeuralRenderer {
       const offsetX = -(((viewport.x * viewport.zoom * rate) % TILE) + TILE) % TILE;
       const offsetY = -(((viewport.y * viewport.zoom * rate) % TILE) + TILE) % TILE;
 
-      ctx.globalAlpha = Math.min(1, (layer === 0 ? 0.75 : 1) * opts.skyDensity);
+      /*
+       * Atmospheric scintillation, applied per layer.
+       *
+       * Modulating one alpha is not the same as twinkling each star — but three
+       * sheets breathing at incommensurate periods produces exactly the effect
+       * a real sky has at the corner of your eye, which is that the field is
+       * never quite the same twice. Twinkling nine hundred stars individually
+       * would cost nine hundred draw calls to reach the same place.
+       */
+      const shimmer = opts.reduceMotion
+        ? 1
+        : 0.88 + 0.12 * Math.sin(opts.time * (0.31 + layer * 0.17) + layer * 2.1);
+
+      ctx.globalAlpha = Math.min(1, (baseAlpha[layer] ?? 1) * shimmer * opts.skyDensity);
 
       for (let x = offsetX; x < this.cssWidth; x += TILE) {
         for (let y = offsetY; y < this.cssHeight; y += TILE) {
@@ -662,7 +787,85 @@ export class NeuralRenderer {
       }
     }
 
+    this.drawShootingStars(ctx, opts);
+
     ctx.restore();
+  }
+
+  /**
+   * Meteors crossing the sky.
+   *
+   * The one element of the background that is an *event* rather than a texture,
+   * and the reason the board reads as somewhere rather than as something. A
+   * star field is static by definition; a sky you have watched for a minute
+   * without anything happening in it is a wallpaper, however good the stars
+   * are. One streak every few seconds is enough to make the difference, and few
+   * enough that it never becomes a light show.
+   *
+   * Deliberately **stateless**. Time is divided into slots, each slot's meteor
+   * is derived from the slot number, and the progress through it comes from the
+   * remainder — so there is no pool to maintain, nothing to reset when the
+   * canvas resizes, and the same frame drawn twice looks identical. Keeping
+   * animation state in a renderer that can be disposed and rebuilt at any
+   * moment is how you get an effect that works until somebody switches theme.
+   */
+  private drawShootingStars(ctx: CanvasRenderingContext2D, opts: RenderOptions): void {
+    if (opts.reduceMotion) return;
+
+    /** Seconds between meteors. */
+    const PERIOD = 3.4;
+    /** Seconds one takes to cross. Much shorter than the period, so the sky is mostly quiet. */
+    const DURATION = 1.15;
+
+    // Two independent series, offset, so meteors do not arrive on a metronome.
+    for (const series of [0, 1]) {
+      const clock = opts.time / PERIOD + series * 0.41;
+      const slot = Math.floor(clock);
+      const progress = clock - slot;
+      if (progress > DURATION / PERIOD) continue;
+
+      const t = progress / (DURATION / PERIOD);
+
+      const random = mulberry32(slot * 2654435761 + series * 40503);
+      // Burn the first value: the low bits of consecutive seeds correlate, and
+      // without this the entry point creeps steadily across the screen slot by
+      // slot instead of jumping.
+      random();
+
+      const startX = random() * this.cssWidth * 1.4 - this.cssWidth * 0.2;
+      const startY = random() * this.cssHeight * 0.55;
+      const angle = 0.35 + random() * 0.5;
+      const length = this.cssHeight * (0.28 + random() * 0.3);
+
+      const x = startX + Math.cos(angle) * length * t;
+      const y = startY + Math.sin(angle) * length * t;
+
+      // Fades in fast and out slowly, which is the shape of an actual ablation
+      // trail: the head brightens as it enters and the tail persists behind it.
+      const alpha = Math.sin(Math.PI * Math.min(1, t * 1.35)) * 0.85;
+      if (alpha <= 0.01) continue;
+
+      const tailLength = length * 0.16;
+      const trail = ctx.createLinearGradient(
+        x,
+        y,
+        x - Math.cos(angle) * tailLength,
+        y - Math.sin(angle) * tailLength,
+      );
+      trail.addColorStop(0, `rgba(255,255,255,${alpha})`);
+      trail.addColorStop(0.4, `rgba(200,220,255,${alpha * 0.35})`);
+      trail.addColorStop(1, 'rgba(160,190,255,0)');
+
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - Math.cos(angle) * tailLength, y - Math.sin(angle) * tailLength);
+      ctx.stroke();
+      this.stats.drawCalls++;
+    }
   }
 
   /**
@@ -675,11 +878,11 @@ export class NeuralRenderer {
    * looks like and is most of why an evenly-bright field reads as fake.
    */
   private ensureSkyTiles(): void {
-    if (this.skyTiles.length === 2) return;
+    if (this.skyTiles.length === SKY_LAYERS) return;
 
     const TILE = 512;
 
-    this.skyTiles = [0, 1].map((layer) => {
+    this.skyTiles = [0, 1, 2].map((layer) => {
       const surface = this.createSurface(TILE);
       surface.width = TILE;
       surface.height = TILE;
@@ -687,16 +890,59 @@ export class NeuralRenderer {
       if (!sctx) return surface;
 
       const random = mulberry32(0x5eed + layer * 7919);
-      // The far layer is denser and fainter; the near one sparser and brighter.
-      const count = layer === 0 ? 260 : 120;
+
+      /*
+       * Distant galaxies, on the furthest sheet only.
+       *
+       * Six faint smudges per tile, drawn before the stars so the stars sit in
+       * front of them. This is the detail that changes what the background *is*
+       * — a field of points says "stars near us", a field of points with island
+       * universes behind it says "everything else", and the board stops being a
+       * night sky over somewhere and becomes deep space.
+       *
+       * Kept extremely faint and slightly elliptical. Anything brighter competes
+       * with the user's own galaxies, which is the one thing the backdrop must
+       * never do.
+       */
+      if (layer === 0) {
+        for (let i = 0; i < 6; i++) {
+          const gx = random() * TILE;
+          const gy = random() * TILE;
+          const size = 14 + random() * 26;
+          const squash = 0.3 + random() * 0.45;
+          const rotation = random() * Math.PI;
+          const tint = random() < 0.5 ? '#9FB4FF' : '#FFD8C0';
+
+          sctx.save();
+          sctx.translate(gx, gy);
+          sctx.rotate(rotation);
+          sctx.scale(1, squash);
+          const smudge = sctx.createRadialGradient(0, 0, 0, 0, 0, size);
+          smudge.addColorStop(0, rgba(tint, 0.16));
+          smudge.addColorStop(0.4, rgba(tint, 0.07));
+          smudge.addColorStop(1, rgba(tint, 0));
+          sctx.fillStyle = smudge;
+          sctx.beginPath();
+          sctx.arc(0, 0, size, 0, Math.PI * 2);
+          sctx.fill();
+          sctx.restore();
+        }
+      }
+
+      // Density falls and brightness rises with each step toward the viewer,
+      // which is the correct relationship: the near sheet holds the few stars
+      // close enough to be individually bright, the far one the multitude.
+      const count = layer === 0 ? 340 : layer === 1 ? 190 : 95;
 
       for (let i = 0; i < count; i++) {
         const x = random() * TILE;
         const y = random() * TILE;
 
         const magnitude = random() ** 3;
-        const radius = (layer === 0 ? 0.45 : 0.7) + magnitude * (layer === 0 ? 0.7 : 1.5);
-        const alpha = 0.16 + magnitude * (layer === 0 ? 0.5 : 0.84);
+        const scale = layer === 0 ? 0.45 : layer === 1 ? 0.6 : 0.78;
+        const reach = layer === 0 ? 0.55 : layer === 1 ? 1 : 1.7;
+        const radius = scale + magnitude * reach;
+        const alpha = 0.14 + magnitude * (layer === 0 ? 0.42 : layer === 1 ? 0.66 : 0.9);
 
         // Stellar classes: mostly white, a cool blue minority, a warm one.
         const temperature = random();
@@ -902,7 +1148,7 @@ export class NeuralRenderer {
             ? 0
             : opts.time * (0.012 + (seed % 70) / 5200) * (seed % 2 === 0 ? 1 : -1);
 
-        ctx.globalAlpha = Math.min(1, (0.9 + far * 0.55) * breath * (isTarget ? 1.6 : 1));
+        ctx.globalAlpha = Math.min(1, (0.95 + far * 0.95) * breath * (isTarget ? 1.6 : 1));
 
         ctx.save();
         ctx.translate(galaxy.x, galaxy.y);
@@ -1347,7 +1593,7 @@ export class NeuralRenderer {
   private galaxySprite(galaxy: Galaxy): Surface | null {
     // Rotation is deliberately *not* in the key: it is applied as a transform
     // when the sprite is blitted, so a spinning galaxy reuses one cached
-    // bitmap instead of re-rendering ~340 arm points every frame.
+    // bitmap instead of re-rendering the whole disc every frame.
     const key = `${galaxy.id}|${galaxy.color}|${galaxy.shape}|${this.palette.model}`;
     const cached = this.galaxyCache.get(key);
     if (cached) return cached;
@@ -1358,100 +1604,26 @@ export class NeuralRenderer {
     if (!sctx) return null;
 
     const half = SPRITE / 2;
-    const { r, g, b } = parseColor(galaxy.color);
 
     if (this.palette.model === 'ink') {
-      // On paper a galaxy is a **region**, not a glow: a very pale tint with a
-      // soft edge and no arms. Spiral arms drawn in ink read as scattered
-      // debris rather than as structure, and the tint alone does the job of
-      // saying "these notes belong together".
-      const tint = sctx.createRadialGradient(half, half, 0, half, half, half);
-      tint.addColorStop(0, `rgba(${r},${g},${b},0.11)`);
-      tint.addColorStop(0.6, `rgba(${r},${g},${b},0.06)`);
-      tint.addColorStop(0.92, `rgba(${r},${g},${b},0.02)`);
-      tint.addColorStop(1, `rgba(${r},${g},${b},0)`);
-
-      sctx.save();
-      sctx.translate(half, half);
-      sctx.scale(1, 0.82);
-      sctx.fillStyle = tint;
-      sctx.beginPath();
-      sctx.arc(0, 0, half, 0, Math.PI * 2);
-      sctx.fill();
-      sctx.restore();
-
-      if (this.galaxyCache.size > 48) {
-        const oldest = this.galaxyCache.keys().next().value;
-        if (oldest) this.galaxyCache.delete(oldest);
-      }
-      this.galaxyCache.set(key, surface);
-      return surface;
-    }
-
-    // --- haze ------------------------------------------------------
-    // An ellipse, not a circle: a perfectly round galaxy reads as a bubble.
-    // The flattening is what makes it read as a disc seen at an angle.
-    sctx.save();
-    sctx.translate(half, half);
-    sctx.scale(1, 0.82);
-
-    const haze = sctx.createRadialGradient(0, 0, 0, 0, 0, half);
-    haze.addColorStop(0, `rgba(${r},${g},${b},0.5)`);
-    haze.addColorStop(0.35, `rgba(${r},${g},${b},0.24)`);
-    haze.addColorStop(0.72, `rgba(${r},${g},${b},0.08)`);
-    haze.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    sctx.fillStyle = haze;
-    sctx.beginPath();
-    sctx.arc(0, 0, half, 0, Math.PI * 2);
-    sctx.fill();
-    sctx.restore();
-
-    // --- arms ------------------------------------------------------
-    if (galaxy.shape === 'spiral') {
-      const random = mulberry32(hashString(galaxy.id));
-      const points = 170;
-      const turns = 1.9;
-
-      sctx.globalCompositeOperation = this.palette.additive;
-      sctx.fillStyle = `rgba(${r},${g},${b},0.62)`;
-
-      for (let arm = 0; arm < 2; arm++) {
-        const armOffset = arm * Math.PI;
-
-        for (let i = 0; i < points; i++) {
-          const t = i / points;
-          // Square root distributes points evenly by area, not along the
-          // curve — otherwise the centre is a dense blob and the rim is empty.
-          const distance = Math.sqrt(t) * half * 0.94;
-          const angle = armOffset + t * Math.PI * 2 * turns;
-
-          // Jitter grows outward, which is how real arms fray.
-          const spread = half * 0.05 * (0.3 + t);
-          const x = half + Math.cos(angle) * distance + (random() - 0.5) * spread * 2;
-          const y = half + Math.sin(angle) * distance * 0.82 + (random() - 0.5) * spread * 2;
-
-          sctx.beginPath();
-          sctx.arc(x, y, Math.max(0.6, half * 0.005 * (1.4 - t)), 0, Math.PI * 2);
-          sctx.fill();
-        }
+      this.paintInkRegion(sctx, galaxy, half);
+    } else {
+      switch (galaxy.shape) {
+        case 'elliptical':
+          this.paintElliptical(sctx, galaxy, half);
+          break;
+        case 'cluster':
+          this.paintCluster(sctx, galaxy, half);
+          break;
+        case 'nebula':
+          this.paintNebula(sctx, galaxy, half);
+          break;
+        case 'spiral':
+        default:
+          this.paintSpiral(sctx, galaxy, half);
+          break;
       }
     }
-
-    // --- bulge -----------------------------------------------------
-    // A soft central bulge, but deliberately *not* a bright core: the black
-    // hole is drawn separately, unrotated, on top of this. Baking a bright
-    // core into the sprite would put a spinning highlight where the nucleus
-    // should sit perfectly still.
-    sctx.globalCompositeOperation = this.palette.additive;
-    const bulgeRadius = half * 0.26;
-    const bulge = sctx.createRadialGradient(half, half, 0, half, half, bulgeRadius);
-    bulge.addColorStop(0, `rgba(${r},${g},${b},0.34)`);
-    bulge.addColorStop(0.5, `rgba(${r},${g},${b},0.16)`);
-    bulge.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    sctx.fillStyle = bulge;
-    sctx.beginPath();
-    sctx.arc(half, half, bulgeRadius, 0, Math.PI * 2);
-    sctx.fill();
 
     // Bound the cache. A board with hundreds of galaxies is not a board, but
     // an unbounded map would still be a leak.
@@ -1462,6 +1634,460 @@ export class NeuralRenderer {
     this.galaxyCache.set(key, surface);
 
     return surface;
+  }
+
+  /**
+   * A spiral galaxy, built out of light rather than out of lines.
+   *
+   * ### What was wrong with the first attempt
+   *
+   * The arms were `stroke()`d paths — three passes at decreasing width to fake
+   * a soft ridge. It looked amateur for one specific, unfixable reason: **a
+   * stroke has a hard edge.** Canvas2D antialiases that edge and nothing more,
+   * so an arm drawn this way is a ribbon with a crisp boundary. Real arms are
+   * diffuse emission with no boundary at all, and no amount of tuning the width
+   * or the alpha of a stroke gets you there — the primitive is wrong.
+   *
+   * ### What this does instead
+   *
+   * Arms are **accumulated from hundreds of soft puffs**. One radial-gradient
+   * sprite with a smooth falloff is built once, then stamped several hundred
+   * times along the spiral with jittered position, size, brightness and colour,
+   * composited additively. Overlapping soft sprites sum into a continuous field
+   * with no edge anywhere, which is what emission actually looks like — and it
+   * is how every offline renderer does volumetric light on a budget.
+   *
+   * The rest follows real galactic structure, in the order light reaches you:
+   *
+   *  1. **An exponential disc.** Surface brightness falls off exponentially
+   *     with radius. This is most of why a galaxy reads as a *disc seen at an
+   *     angle* rather than as a smudge.
+   *  2. **Arms as puff fields**, on a *logarithmic* spiral — real arms open
+   *     outward at a constant pitch angle, which an Archimedean spiral does not
+   *     do and which the eye recognises immediately.
+   *  3. **Resolved stars** along the arms: blue-white, with a cubic magnitude
+   *     distribution so a few are bright and most are faint.
+   *  4. **HII regions** — a small minority of pink knots where stars are being
+   *     born. The only saturated colour in the image, and it works *because* it
+   *     is a minority.
+   *  5. **Dust lanes**, stamped the same soft way with `destination-out`, along
+   *     the inner edge of each arm. Dark filaments cutting across the arms are
+   *     what makes a photograph of Andromeda unmistakable, and they have to be
+   *     as soft as the light they are cutting into or they read as scratches.
+   *  6. **A small, hot bulge**, drawn unsquashed so it stays spheroidal while
+   *     the disc around it is flattened.
+   *
+   * Colour: the galaxy's own hue tints the outer disc only. Real arms are blue
+   * with young stars and real cores are yellow with old ones, so the centre
+   * stays warm whatever the user picked. Letting the accent flood the core is
+   * what made every galaxy look like a coloured gel.
+   */
+  private paintSpiral(ctx: CanvasRenderingContext2D, galaxy: Galaxy, half: number): void {
+    const { r, g, b } = parseColor(galaxy.color);
+    const random = mulberry32(hashString(galaxy.id));
+
+    // Structural variation, so no two galaxies are the same galaxy. Two arms is
+    // Andromeda, four is M101; the pitch is what separates a tightly wound
+    // spiral from an open one.
+    const arms = random() < 0.6 ? 2 : 4;
+    const pitch = 2.0 + random() * 1.4;
+    const squash = 0.5 + random() * 0.32;
+    const handedness = random() < 0.5 ? 1 : -1;
+
+    /**
+     * Stamp one soft blob.
+     *
+     * `size` is a radius in sprite pixels. Everything is drawn through this,
+     * including the dust, so the light and the absorption share a falloff and
+     * the lanes sit *inside* the arms rather than on top of them.
+     *
+     * The colour has to be baked into the sprite. `drawImage` ignores
+     * `fillStyle` — setting it and expecting the blit to pick it up produces a
+     * uniformly white field, which is what the first version of this did.
+     * `puffSprite` therefore caches one sprite per colour, and there are only
+     * four colours in the whole galaxy.
+     */
+    const stamp = (x: number, y: number, size: number, tint: string, alpha: number) => {
+      ctx.globalAlpha = alpha;
+      const sprite = this.puffSprite(tint);
+      ctx.drawImage(sprite as CanvasImageSource, x - size, y - size, size * 2, size * 2);
+    };
+
+    /** A point at parameter `t` along arm `index`, in local sprite space. */
+    const armPoint = (index: number, t: number, radiusScale: number, lag: number) => {
+      const base = (index / arms) * Math.PI * 2;
+      // Logarithmic spiral. The exponential is what gives a constant pitch.
+      const distance = half * 0.09 * Math.exp(t * pitch) * radiusScale;
+      const angle = handedness * (base + t * pitch * Math.PI + lag);
+      return { x: Math.cos(angle) * distance, y: Math.sin(angle) * distance, d: distance };
+    };
+
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.scale(1, squash);
+
+    /* --- 1. the disc ---------------------------------------------- */
+    ctx.globalCompositeOperation = 'lighter';
+    const disc = ctx.createRadialGradient(0, 0, 0, 0, 0, half);
+    disc.addColorStop(0, 'rgba(255,242,212,0.34)');
+    disc.addColorStop(0.14, 'rgba(255,230,190,0.2)');
+    disc.addColorStop(0.34, `rgba(${Math.min(255, r + 80)},${Math.min(255, g + 76)},${Math.min(255, b + 64)},0.1)`);
+    disc.addColorStop(0.66, `rgba(${r},${g},${b},0.045)`);
+    disc.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = disc;
+    ctx.beginPath();
+    ctx.arc(0, 0, half, 0, Math.PI * 2);
+    ctx.fill();
+
+    /* --- 2. the arms, as accumulated light ------------------------ */
+    // Two hundred stamps per arm. Enough that they merge completely; the
+    // count is a one-time build cost, never a per-frame one.
+    const STAMPS = 200;
+
+    for (let arm = 0; arm < arms; arm++) {
+      for (let i = 0; i < STAMPS; i++) {
+        const t = i / STAMPS;
+        const point = armPoint(arm, t, 1, 0);
+        if (point.d > half * 0.98) continue;
+
+        // Arms fray outward: the scatter grows with radius, which is what stops
+        // the arm being a smooth tube and is exactly how real arms behave.
+        const spread = half * (0.035 + t * 0.075);
+        const x = point.x + (random() - 0.5) * spread * 2;
+        const y = point.y + (random() - 0.5) * spread * 2;
+
+        // Brightness falls off along the arm, and each stamp varies, so the arm
+        // has bright knots and thin stretches rather than uniform intensity.
+        const falloff = (1 - t * 0.72) * (0.45 + random() * 0.55);
+        const size = half * (0.05 + random() * 0.075) * (1 - t * 0.3);
+
+        // Young blue stars dominate the arms; a warm minority keeps it from
+        // going uniformly cyan.
+        const blue = random() > 0.24;
+        stamp(
+          x,
+          y,
+          size,
+          blue ? '#C4DCFF' : '#FFD9A8',
+          0.05 * falloff,
+        );
+      }
+    }
+
+    /* --- 3. resolved stars along the arms ------------------------- */
+    for (let arm = 0; arm < arms; arm++) {
+      for (let i = 0; i < 90; i++) {
+        const t = random();
+        const point = armPoint(arm, t, 1, 0);
+        if (point.d > half * 0.96) continue;
+
+        const spread = half * (0.025 + t * 0.06);
+        const x = point.x + (random() - 0.5) * spread * 2;
+        const y = point.y + (random() - 0.5) * spread * 2;
+
+        // Cubed: a very few bright stars, a great many faint ones.
+        const magnitude = random() ** 3;
+        ctx.globalAlpha = 0.25 + magnitude * 0.6;
+        ctx.fillStyle = 'rgba(226,238,255,1)';
+        ctx.beginPath();
+        ctx.arc(x, y, half * (0.0035 + magnitude * 0.007), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    /* --- 4. HII regions ------------------------------------------- */
+    for (let arm = 0; arm < arms; arm++) {
+      for (let i = 0; i < 12; i++) {
+        const t = 0.18 + random() * 0.78;
+        const point = armPoint(arm, t, 1, 0);
+        if (point.d > half * 0.94) continue;
+
+        const spread = half * 0.035;
+        stamp(
+          point.x + (random() - 0.5) * spread * 2,
+          point.y + (random() - 0.5) * spread * 2,
+          half * (0.018 + random() * 0.022),
+          '#FF92BA',
+          0.22 + random() * 0.24,
+        );
+      }
+    }
+
+    /* --- 5. dust lanes -------------------------------------------- */
+    // Subtractive, soft, and on the inner edge of each arm. The `lag` offset is
+    // what puts them *inside* the curve rather than along its middle, which is
+    // where they sit in every photograph of a grand-design spiral.
+    ctx.globalCompositeOperation = 'destination-out';
+    for (let arm = 0; arm < arms; arm++) {
+      for (let i = 0; i < 150; i++) {
+        const t = i / 150;
+        const point = armPoint(arm, t, 0.9, -0.22);
+        if (point.d > half * 0.9) continue;
+
+        const spread = half * (0.018 + t * 0.04);
+        const x = point.x + (random() - 0.5) * spread * 2;
+        const y = point.y + (random() - 0.5) * spread * 2;
+
+        stamp(
+          x,
+          y,
+          half * (0.03 + random() * 0.04) * (1 - t * 0.35),
+          '#000000',
+          0.075 * (1 - t * 0.5),
+        );
+      }
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    /* --- 6. the bulge --------------------------------------------- */
+    // Unsquashed and last: the bulge of a real spiral is a spheroid sitting in
+    // the disc, so it stays round while everything around it is flattened.
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 1;
+    const bulge = ctx.createRadialGradient(half, half, 0, half, half, half * 0.26);
+    bulge.addColorStop(0, 'rgba(255,250,234,0.62)');
+    bulge.addColorStop(0.2, 'rgba(255,238,196,0.36)');
+    bulge.addColorStop(0.5, 'rgba(255,220,158,0.13)');
+    bulge.addColorStop(1, 'rgba(255,206,146,0)');
+    ctx.fillStyle = bulge;
+    ctx.beginPath();
+    ctx.arc(half, half, half * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /**
+   * One soft blob per colour, built once and reused for every stamp.
+   *
+   * A smooth ramp with no hard stop anywhere, which is the entire reason the
+   * arms have no edge. Keyed by colour because `drawImage` cannot be tinted —
+   * the alternative is a `createRadialGradient` per stamp, and there are around
+   * fourteen hundred stamps in one spiral.
+   */
+  private puffs = new Map<string, Surface>();
+
+  private puffSprite(tint: string): Surface {
+    const cached = this.puffs.get(tint);
+    if (cached) return cached;
+
+    const SIZE = 64;
+    const surface = this.createSurface(SIZE);
+    const ctx = surface.getContext('2d') as CanvasRenderingContext2D | null;
+    if (ctx) {
+      const half = SIZE / 2;
+      const { r, g, b } = parseColor(tint);
+      const gradient = ctx.createRadialGradient(half, half, 0, half, half, half);
+      // Five stops rather than two: a linear ramp reads as a cone and stamps
+      // into a visibly faceted field. These approximate a Gaussian.
+      gradient.addColorStop(0, `rgba(${r},${g},${b},1)`);
+      gradient.addColorStop(0.22, `rgba(${r},${g},${b},0.62)`);
+      gradient.addColorStop(0.45, `rgba(${r},${g},${b},0.26)`);
+      gradient.addColorStop(0.72, `rgba(${r},${g},${b},0.07)`);
+      gradient.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, SIZE, SIZE);
+    }
+
+    this.puffs.set(tint, surface);
+    return surface;
+  }
+
+  /**
+   * An elliptical: no arms, no dust, no young stars.
+   *
+   * The opposite of a spiral in every respect that matters, and drawing it as
+   * "a spiral with the arms turned off" is what made the four shapes look like
+   * one shape at four settings. An elliptical has used up its gas, so there is
+   * nothing blue in it and nothing structured — just an enormous smooth swarm
+   * of old yellow stars falling off steeply from a bright centre.
+   */
+  private paintElliptical(ctx: CanvasRenderingContext2D, galaxy: Galaxy, half: number): void {
+    const { r, g, b } = parseColor(galaxy.color);
+    const random = mulberry32(hashString(galaxy.id));
+    // Ellipticals run from nearly spherical to strongly flattened, and that
+    // range is the only variety the class has.
+    const squash = 0.42 + random() * 0.44;
+
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.rotate((random() - 0.5) * 0.8);
+    ctx.scale(1, squash);
+    ctx.globalCompositeOperation = 'lighter';
+
+    // A steep profile: bright well into the middle, then a long faint skirt.
+    const body = ctx.createRadialGradient(0, 0, 0, 0, 0, half);
+    body.addColorStop(0, 'rgba(255,248,226,0.8)');
+    body.addColorStop(0.08, 'rgba(255,238,198,0.46)');
+    body.addColorStop(0.22, 'rgba(255,224,172,0.22)');
+    body.addColorStop(0.46, `rgba(${Math.min(255, r + 60)},${Math.min(255, g + 40)},${b},0.1)`);
+    body.addColorStop(0.75, `rgba(${r},${g},${b},0.035)`);
+    body.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.arc(0, 0, half, 0, Math.PI * 2);
+    ctx.fill();
+
+    // A scatter of globular clusters in the halo — the only resolved detail an
+    // elliptical offers, and the thing that stops it being a plain gradient.
+    for (let i = 0; i < 40; i++) {
+      const distance = Math.sqrt(random()) * half * 0.92;
+      const angle = random() * Math.PI * 2;
+      ctx.fillStyle = `rgba(255,242,214,${0.1 + random() * 0.2})`;
+      ctx.beginPath();
+      ctx.arc(Math.cos(angle) * distance, Math.sin(angle) * distance, half * 0.006, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * A globular cluster: resolved stars, and the gaps between them.
+   *
+   * The defining feature is that you can *count* them. A cluster drawn as a
+   * dense glow is indistinguishable from a small elliptical, so the stars are
+   * drawn individually with a steep central concentration and real space
+   * between them at the rim.
+   */
+  private paintCluster(ctx: CanvasRenderingContext2D, galaxy: Galaxy, half: number): void {
+    const { r, g, b } = parseColor(galaxy.color);
+    const random = mulberry32(hashString(galaxy.id));
+
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.globalCompositeOperation = 'lighter';
+
+    // A faint unresolved haze, which is the light of the stars too crowded to
+    // separate. Without it the centre looks hollow.
+    const haze = ctx.createRadialGradient(0, 0, 0, 0, 0, half * 0.7);
+    haze.addColorStop(0, 'rgba(255,246,224,0.3)');
+    haze.addColorStop(0.5, `rgba(${r},${g},${b},0.09)`);
+    haze.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = haze;
+    ctx.beginPath();
+    ctx.arc(0, 0, half * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (let i = 0; i < 320; i++) {
+      // Cubed, so the population piles up hard toward the centre the way a
+      // real cluster's does. A square root here gives an even disc of dots.
+      const distance = random() ** 3 * half * 0.95;
+      const angle = random() * Math.PI * 2;
+      const magnitude = random() ** 2;
+
+      // Mostly old and yellow, a few blue stragglers.
+      const warm = random() > 0.14;
+      ctx.fillStyle = warm
+        ? `rgba(255,${226 + magnitude * 25},${186 + magnitude * 50},${0.3 + magnitude * 0.6})`
+        : `rgba(196,218,255,${0.3 + magnitude * 0.55})`;
+      ctx.beginPath();
+      ctx.arc(
+        Math.cos(angle) * distance,
+        Math.sin(angle) * distance,
+        half * (0.004 + magnitude * 0.008),
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * An emission nebula: filaments, cavities, and dark lanes.
+   *
+   * Not a galaxy at all, which is the point — it is the one region type that is
+   * gas rather than stars, so it has no centre, no rotation and no symmetry.
+   * Built from overlapping soft arcs with a hollow middle, then cut through
+   * with dark absorption exactly as the spiral is, because that is what gives a
+   * cloud depth instead of flatness.
+   */
+  private paintNebula(ctx: CanvasRenderingContext2D, galaxy: Galaxy, half: number): void {
+    const { r, g, b } = parseColor(galaxy.color);
+    const random = mulberry32(hashString(galaxy.id));
+
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+
+    // Filaments. Arcs at varying radii, so the cloud has structure running
+    // through it rather than being one soft ball.
+    for (let i = 0; i < 26; i++) {
+      const angle = random() * Math.PI * 2;
+      const distance = half * (0.18 + random() * 0.66);
+      const sweep = 0.4 + random() * 1.4;
+      // Hydrogen pink and oxygen teal, the two colours emission nebulae
+      // actually come in, mixed with the region's own hue.
+      const hydrogen = random() < 0.55;
+      const cr = hydrogen ? 255 : Math.min(255, r + 30);
+      const cg = hydrogen ? Math.min(255, g + 20) : Math.min(255, g + 90);
+      const cb = hydrogen ? Math.min(255, b + 60) : 255;
+
+      ctx.strokeStyle = `rgba(${cr},${cg},${cb},${0.05 + random() * 0.12})`;
+      ctx.lineWidth = half * (0.05 + random() * 0.16);
+      ctx.beginPath();
+      ctx.arc(0, 0, distance, angle, angle + sweep);
+      ctx.stroke();
+    }
+
+    // Bok globules: dark knots eating into the cloud.
+    ctx.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 10; i++) {
+      const angle = random() * Math.PI * 2;
+      const distance = half * random() * 0.7;
+      ctx.fillStyle = `rgba(0,0,0,${0.3 + random() * 0.4})`;
+      ctx.beginPath();
+      ctx.arc(
+        Math.cos(angle) * distance,
+        Math.sin(angle) * distance,
+        half * (0.04 + random() * 0.1),
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+
+    // The young stars lighting the whole thing up.
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 30; i++) {
+      const angle = random() * Math.PI * 2;
+      const distance = Math.sqrt(random()) * half * 0.8;
+      ctx.fillStyle = `rgba(226,238,255,${0.2 + random() * 0.5})`;
+      ctx.beginPath();
+      ctx.arc(Math.cos(angle) * distance, Math.sin(angle) * distance, half * 0.007, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * On paper a region is a tint, not a galaxy.
+   *
+   * Spiral arms rendered in ink read as scattered debris, and dust lanes drawn
+   * subtractively on white produce nothing at all. The tint alone does the only
+   * job that matters here — saying these notes belong together.
+   */
+  private paintInkRegion(ctx: CanvasRenderingContext2D, galaxy: Galaxy, half: number): void {
+    const { r, g, b } = parseColor(galaxy.color);
+    const tint = ctx.createRadialGradient(half, half, 0, half, half, half);
+    tint.addColorStop(0, `rgba(${r},${g},${b},0.11)`);
+    tint.addColorStop(0.6, `rgba(${r},${g},${b},0.06)`);
+    tint.addColorStop(0.92, `rgba(${r},${g},${b},0.02)`);
+    tint.addColorStop(1, `rgba(${r},${g},${b},0)`);
+
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.scale(1, 0.82);
+    ctx.fillStyle = tint;
+    ctx.beginPath();
+    ctx.arc(0, 0, half, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   /**
@@ -2167,6 +2793,22 @@ export class NeuralRenderer {
   /* ---------------------------------------------------------------- */
 
   /**
+   * How large a note's body is on screen, in CSS pixels.
+   *
+   * The one number that decides everything about how a note is drawn, so it is
+   * derived in exactly one place. World radius rather than screen radius is the
+   * quantity that is fixed: a body is a thing of a certain size sitting in
+   * space, and how big it looks is purely a function of how close you are —
+   * which is the opposite of how the star point behaves, and deliberately so.
+   *
+   * `swell` is folded in because an old body has genuinely expanded (see
+   * `stellarForAge`), and `spec.scale` because a moon is not a gas giant.
+   */
+  private bodyRadius(node: GraphNode, zoom: number): number {
+    return BODY_WORLD_RADIUS * specOf(node.kind).scale * node.swell * zoom;
+  }
+
+  /**
    * The neurons, as stars.
    *
    * Drawn in **screen space**, and that single decision is what makes them read
@@ -2195,6 +2837,20 @@ export class NeuralRenderer {
     const zoom = viewport.zoom;
     const ink = this.palette.model === 'ink';
 
+    /*
+     * How much the halos give way to the galaxies.
+     *
+     * At galaxy zoom a hundred notes sit inside one disc, and a hundred
+     * additive halos sum to a white blob that erases the spiral arms, the dust
+     * lanes and the core underneath them — all the structure that view exists
+     * to show. The notes are still drawn, and their hard cores still mark where
+     * they are; it is only the *bloom* that stands down, because at that
+     * distance the bloom is not carrying information about any single note, it
+     * is carrying the light of the region, and the region draws its own.
+     */
+    const far = smoothstep(CANVAS.LOD_LABEL_THRESHOLD, CANVAS.LOD_CLUSTER_THRESHOLD, zoom);
+    const haloYield = 1 - far * 0.62;
+
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
@@ -2202,6 +2858,22 @@ export class NeuralRenderer {
       const dimmed = opts.focus !== null && !opts.focus.has(node.id);
       const selected = opts.selection.has(node.id);
       const hovered = opts.hovered === node.id;
+
+      /*
+       * Hand over to the body pass once this note is close enough to resolve.
+       *
+       * Cross-faded rather than switched. A hard cut at a threshold means every
+       * note on screen changes into a different drawing on the same frame while
+       * you are zooming, and two hundred simultaneous pops is not a transition,
+       * it is a glitch. Over the fade band both are drawn, the point going out
+       * as the world comes in, and the eye reads one object approaching.
+       */
+      const resolve = smoothstep(
+        BODY_LOD_PX * BODY_FADE_START,
+        BODY_LOD_PX,
+        this.bodyRadius(node, zoom),
+      );
+      if (resolve >= 1) continue;
 
       const centre = viewport.toScreen(
         node.x + node.width / 2,
@@ -2245,7 +2917,11 @@ export class NeuralRenderer {
       // because a note you are pointing at must never be the dim one.
       const life = 1 - node.decay * 0.42;
       const alpha =
-        clamp(twinkle * life, 0, 1) * (dimmed ? 0.22 : 1) * (selected || hovered ? 1.25 : 1);
+        clamp(twinkle * life, 0, 1) *
+        (dimmed ? 0.22 : 1) *
+        (selected || hovered ? 1.25 : 1) *
+        // The other half of the cross-fade.
+        (1 - resolve);
 
       if (ink) {
         // On paper there is nothing to add light to. A solid mark, sized the
@@ -2271,7 +2947,7 @@ export class NeuralRenderer {
 
       ctx.globalCompositeOperation = this.palette.additive;
       ctx.globalAlpha = clamp(
-        alpha * 0.85 * this.palette.glowScale * opts.glowStrength * node.glowScale,
+        alpha * 0.85 * haloYield * this.palette.glowScale * opts.glowStrength * node.glowScale,
         0,
         1,
       );
@@ -2310,6 +2986,366 @@ export class NeuralRenderer {
     }
 
     ctx.restore();
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Bodies                                                            */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * The notes, as worlds.
+   *
+   * This is what the star pass hands over to once a note is close enough to be
+   * more than a point. Everything here is in **screen space** for the same
+   * reason the stars are: the sphere mapping in `bodies.ts` works in pixels,
+   * and a slice loop running under a world transform would have to divide every
+   * metric by the zoom — which is precisely the mistake that once put an
+   * 83-pixel shadow blur on every character of every label.
+   *
+   * ### Two tiers, and why the boundary is where it is
+   *
+   * A body under about twenty-six pixels across cannot show rotation: the
+   * features that would move are smaller than a pixel, so the live sphere is
+   * paying forty `drawImage` calls to produce a picture identical to one blit
+   * of the cached disc. Above it, rotation is not only visible but the thing
+   * that makes the board feel alive, and by then there are few enough bodies on
+   * screen to afford it. The boundary is not a quality setting; it is the size
+   * at which the expensive version stops being distinguishable from the cheap
+   * one.
+   *
+   * ### Where the light comes from
+   *
+   * Each body is lit from its own galaxy's core, not from a fixed direction.
+   * That is the difference between a scattering of planets and a *system*:
+   * everything in one region shows the same crescent, so the eye reads a single
+   * light source at the centre and the region acquires a geometry it did not
+   * have. Notes with no galaxy are lit from the upper left, which is where
+   * every illustrated sphere since the Renaissance has been lit from.
+   */
+  private drawBodies(
+    ctx: CanvasRenderingContext2D,
+    viewport: Viewport,
+    opts: RenderOptions,
+  ): void {
+    const zoom = viewport.zoom;
+    // On paper there is no sphere to light. The ink model draws notes as marks
+    // and stops there — a shaded planet printed on white is a photograph, and a
+    // photograph is not what the rest of that theme is doing.
+    if (this.palette.model === 'ink') return;
+
+    /** Galaxy centres, for the light direction. Rebuilt per frame; tens of entries. */
+    const centres = this.galaxyCentres(opts);
+
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    for (const node of this.visible) {
+      const radius = this.bodyRadius(node, zoom);
+      const resolve = smoothstep(BODY_LOD_PX * BODY_FADE_START, BODY_LOD_PX, radius);
+      if (resolve <= 0) continue;
+
+      const spec = specOf(node.kind);
+      const centre = viewport.toScreen(node.x + node.width / 2, node.y + node.height / 2);
+
+      const dimmed = opts.focus !== null && !opts.focus.has(node.id);
+      const selected = opts.selection.has(node.id);
+      const hovered = opts.hovered === node.id;
+
+      ctx.globalAlpha = clamp(resolve * (dimmed ? 0.3 : 1), 0, 1);
+
+      // Light direction: toward the galaxy core, in screen space.
+      let lx = -0.55;
+      let ly = -0.4;
+      const home = node.galaxyId ? centres.get(node.galaxyId) : undefined;
+      if (home) {
+        const dx = home.x - (node.x + node.width / 2);
+        const dy = home.y - (node.y + node.height / 2);
+        const length = Math.hypot(dx, dy);
+        if (length > 1) {
+          lx = dx / length;
+          ly = dy / length;
+        }
+      }
+
+      // Rotation. Slow enough to be discovered rather than watched — a planet
+      // that visibly spins is a loading spinner, and a board full of them is a
+      // fairground. `spin` differentiates the rates so no two neighbours turn
+      // together.
+      const phase = opts.reduceMotion
+        ? (node.seed % 1000) / 1000
+        : (opts.time * 0.012 * spec.spin + (node.seed % 1000) / 1000) % 1;
+
+      if (spec.family === 'fragment') {
+        this.drawFragment(ctx, node, spec, centre, radius, lx, ly, opts);
+      } else if (radius >= BODY_DETAIL_PX) {
+        this.drawWorldNear(ctx, node, spec, centre, radius, lx, ly, phase, opts);
+      } else {
+        this.drawWorldFar(ctx, node, spec, centre, radius, opts);
+      }
+
+      // Selection and hover, drawn as a ring outside the body rather than as a
+      // tint over it. Tinting a surface that took this much trouble to generate
+      // would be an odd way to celebrate having found it.
+      if (selected || hovered) {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = clamp((selected ? 0.9 : 0.45) * resolve, 0, 1);
+        ctx.strokeStyle = selected ? '#FFFFFF' : rgba(node.color, 0.9);
+        ctx.lineWidth = selected ? 1.6 : 1.1;
+        ctx.beginPath();
+        ctx.arc(centre.x, centre.y, radius * (spec.rings ? 2.35 : 1.32) + 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Galaxy centres in world space, keyed by id.
+   *
+   * Rebuilt per frame rather than cached, because it is a map of at most a few
+   * dozen entries and invalidating a cache correctly against galaxy drags,
+   * measurement and deletion would cost more than rebuilding it ever does.
+   */
+  private galaxyCentres(opts: RenderOptions): Map<string, Point> {
+    this.centres.clear();
+    for (const galaxy of opts.galaxies) {
+      if (galaxy.deletedAt) continue;
+      this.centres.set(galaxy.id, { x: galaxy.x, y: galaxy.y });
+    }
+    return this.centres;
+  }
+
+  /** Reused so the per-frame centre map allocates nothing. */
+  private centres = new Map<string, Point>();
+
+  /**
+   * A world at middle distance: one cached, pre-lit blit.
+   *
+   * Falls back to a flat disc in the body's own colour while the texture is
+   * still queued, which happens for at most a frame or two after a pan brings
+   * new notes into view. A coloured circle for two frames is invisible; a
+   * hundred-millisecond hitch while forty textures generate is not.
+   */
+  private drawWorldFar(
+    ctx: CanvasRenderingContext2D,
+    node: GraphNode,
+    spec: BodySpec,
+    centre: Point,
+    radius: number,
+    opts: RenderOptions,
+  ): void {
+    if (spec.rings) {
+      drawRings(ctx, spec.palette[3]!, centre.x, centre.y, radius, RING_TILT, RING_ROTATION, true);
+    }
+
+    const disc = this.bodies.disc(node.kind, node.seed);
+    if (disc) {
+      ctx.drawImage(
+        disc as CanvasImageSource,
+        centre.x - radius,
+        centre.y - radius,
+        radius * 2,
+        radius * 2,
+      );
+      this.stats.drawCalls++;
+    } else {
+      ctx.fillStyle = spec.palette[2]!;
+      ctx.beginPath();
+      ctx.arc(centre.x, centre.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (spec.emissive) this.glowAround(ctx, centre, radius, spec.palette[1]!, 1, opts);
+
+    if (spec.rings) {
+      drawRings(ctx, spec.palette[3]!, centre.x, centre.y, radius, RING_TILT, RING_ROTATION, false);
+    }
+  }
+
+  /**
+   * A world close up: the real thing.
+   *
+   * Draw order is the whole illusion and none of it is interchangeable:
+   *
+   *  1. Far half of the rings — they pass *behind* the planet.
+   *  2. The sphere, clipped, sliced, and turning.
+   *  3. The cloud sheet, at a different rate, inside the same clip.
+   *  4. The terminator and the specular highlight, `source-atop` so they only
+   *     touch what has already been drawn.
+   *  5. The atmospheric limb, deliberately *outside* the clip so it spills.
+   *  6. Near half of the rings, and any moon whose orbit has it in front.
+   */
+  private drawWorldNear(
+    ctx: CanvasRenderingContext2D,
+    node: GraphNode,
+    spec: BodySpec,
+    centre: Point,
+    radius: number,
+    lx: number,
+    ly: number,
+    phase: number,
+    opts: RenderOptions,
+  ): void {
+    const texture = this.bodies.texture(node.kind, node.seed);
+    if (!texture) {
+      // Not generated yet. The cached disc may still exist from a previous
+      // visit; if not, `drawWorldFar` puts a coloured circle there.
+      this.drawWorldFar(ctx, node, spec, centre, radius, opts);
+      return;
+    }
+
+    if (spec.rings) {
+      drawRings(ctx, spec.palette[3]!, centre.x, centre.y, radius, RING_TILT, RING_ROTATION, true);
+    }
+
+    // A star's corona goes *under* its own surface, so the disc reads as the
+    // source of the light rather than as a hole in it.
+    if (spec.emissive) this.glowAround(ctx, centre, radius, spec.palette[1]!, 1.6, opts);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(centre.x, centre.y, radius, 0, Math.PI * 2);
+    ctx.clip();
+
+    drawSlices(ctx, texture.strip, centre.x, centre.y, radius, phase);
+    this.stats.drawCalls += 40;
+
+    if (texture.clouds) {
+      // Weather moves relative to the ground it sits over. The offset is small
+      // — a few per cent of a rotation — because a cloud deck that visibly
+      // races the surface reads as a rendering error rather than as wind.
+      ctx.globalAlpha *= 0.9;
+      drawSlices(ctx, texture.clouds, centre.x, centre.y, radius, (phase * 1.14) % 1);
+      ctx.globalAlpha /= 0.9;
+    }
+
+    shade(ctx, spec, centre.x, centre.y, radius, lx, ly);
+    ctx.restore();
+
+    limb(ctx, spec, centre.x, centre.y, radius);
+
+    if (spec.rings) {
+      drawRings(ctx, spec.palette[3]!, centre.x, centre.y, radius, RING_TILT, RING_ROTATION, false);
+    }
+
+    // --- moons -------------------------------------------------------
+    // Only close in, and only ever one or two. A moon is a detail you are
+    // rewarded with for approaching; drawn at every zoom it is noise.
+    for (let i = 0; i < spec.moons; i++) {
+      const orbit = radius * (2.4 + i * 0.85);
+      const speed = 0.24 / (1 + i * 0.6);
+      const angle = opts.reduceMotion
+        ? (node.seed % 628) / 100 + i
+        : opts.time * speed + (node.seed % 628) / 100 + i * 2.1;
+
+      const mx = centre.x + Math.cos(angle) * orbit;
+      // Flattened, so the orbit is a plane seen at an angle rather than a
+      // circle drawn around the planet.
+      const my = centre.y + Math.sin(angle) * orbit * 0.34;
+
+      ctx.fillStyle = '#8A8A94';
+      ctx.beginPath();
+      ctx.arc(mx, my, Math.max(1, radius * 0.11), 0, Math.PI * 2);
+      ctx.fill();
+      this.stats.drawCalls++;
+    }
+  }
+
+  /**
+   * A small body: asteroid, meteor, or comet.
+   *
+   * Never sphere-mapped. Below a certain mass gravity cannot pull a rock round,
+   * so the silhouette is irregular — and drawing these as small perfect circles
+   * is what would make a comet read as a grey dot with a smear behind it.
+   */
+  private drawFragment(
+    ctx: CanvasRenderingContext2D,
+    node: GraphNode,
+    spec: BodySpec,
+    centre: Point,
+    radius: number,
+    lx: number,
+    ly: number,
+    opts: RenderOptions,
+  ): void {
+    const tumble = opts.reduceMotion
+      ? (node.seed % 628) / 100
+      : opts.time * 0.09 * spec.spin + (node.seed % 628) / 100;
+
+    // The tail streams away from the light, which for a body in a galaxy means
+    // away from its core. This is the one piece of physics that is *visible* at
+    // a glance: every comet in a region points outward, like iron filings.
+    if (spec.tail === 'comet') {
+      drawCometTail(
+        ctx,
+        centre.x,
+        centre.y,
+        radius,
+        Math.atan2(-ly, -lx),
+        opts.time,
+        node.seed % 100,
+      );
+      this.stats.drawCalls += 3;
+    } else if (spec.tail === 'meteor') {
+      // An ablation trail: shorter, hotter, and behind the direction of travel
+      // rather than away from the sun.
+      const heading = Math.atan2(-ly, -lx) + 0.6;
+      ctx.save();
+      ctx.translate(centre.x, centre.y);
+      ctx.rotate(heading);
+      ctx.globalCompositeOperation = 'lighter';
+      const trail = ctx.createLinearGradient(0, 0, radius * 9, 0);
+      trail.addColorStop(0, 'rgba(255,236,190,0.75)');
+      trail.addColorStop(0.3, 'rgba(255,170,90,0.28)');
+      trail.addColorStop(1, 'rgba(255,120,60,0)');
+      ctx.fillStyle = trail;
+      ctx.beginPath();
+      ctx.moveTo(0, -radius * 0.9);
+      ctx.lineTo(radius * 9, -radius * 0.15);
+      ctx.lineTo(radius * 9, radius * 0.15);
+      ctx.lineTo(0, radius * 0.9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      ctx.globalCompositeOperation = 'source-over';
+      this.stats.drawCalls++;
+    }
+
+    drawIrregular(ctx, spec, centre.x, centre.y, radius, tumble, node.seed % 1000);
+    this.stats.drawCalls++;
+  }
+
+  /** A star's corona. Cached by colour and bucketed size, like every other glow. */
+  private glowAround(
+    ctx: CanvasRenderingContext2D,
+    centre: Point,
+    radius: number,
+    colour: string,
+    strength: number,
+    opts: RenderOptions,
+  ): void {
+    const reach = radius * 3.2;
+    const sprite = this.glow.get(colour, reach * this.dpr, 1.4);
+    const drawn = sprite.radius / this.dpr;
+
+    const previous = ctx.globalCompositeOperation;
+    const alpha = ctx.globalAlpha;
+    ctx.globalCompositeOperation = this.palette.additive;
+    ctx.globalAlpha = clamp(alpha * 0.7 * strength * opts.glowStrength, 0, 1);
+    ctx.drawImage(
+      sprite.canvas as CanvasImageSource,
+      centre.x - drawn,
+      centre.y - drawn,
+      drawn * 2,
+      drawn * 2,
+    );
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = previous;
+    this.stats.drawCalls++;
   }
 
   /* ---------------------------------------------------------------- */
@@ -2708,72 +3744,224 @@ export class NeuralRenderer {
     if (opts.reduceMotion) return;
 
     const scale = 1 / viewport.zoom;
-    const DURATION = 900;
 
     ctx.save();
     ctx.globalCompositeOperation = this.palette.additive;
 
     for (const [id, at] of opts.births) {
-      const t = Math.min(1, Math.max(0, (opts.now - at) / DURATION));
+      const t = Math.min(1, Math.max(0, (opts.now - at) / BIRTH_DURATION));
       if (t >= 1) continue;
-
-      // Where is it? A note, or a galaxy.
-      let x: number;
-      let y: number;
-      let color: string;
-      let reach: number;
 
       const index = graph.index.get(id);
       if (index !== undefined) {
-        const node = graph.nodes[index]!;
-        x = node.x + node.width / 2;
-        y = node.y + node.height / 2;
-        color = node.color;
-        reach = 120 * scale;
-      } else {
-        const galaxy = opts.galaxies.find((candidate) => candidate.id === id);
-        if (!galaxy) continue;
-        x = galaxy.x;
-        y = galaxy.y;
-        color = galaxy.color;
-        reach = galaxy.radius * 1.15;
+        this.drawAccretion(ctx, graph.nodes[index]!, t, scale, viewport, opts);
+        continue;
       }
 
-      const eased = 1 - (1 - t) ** 3;
-      const radius = reach * eased;
-      const alpha = (1 - t) ** 1.6;
-
-      ctx.strokeStyle = rgba(color, alpha * 0.85);
-      ctx.lineWidth = Math.max(0.5, (3 - t * 2.6) * scale);
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // A second ring, delayed. One ring is a click target; two read as an
-      // arrival.
-      if (t > 0.18) {
-        const t2 = (t - 0.18) / 0.82;
-        const eased2 = 1 - (1 - t2) ** 3;
-        ctx.strokeStyle = rgba(color, (1 - t2) ** 1.6 * 0.4);
-        ctx.lineWidth = Math.max(0.4, (2 - t2 * 1.7) * scale);
-        ctx.beginPath();
-        ctx.arc(x, y, reach * 0.62 * eased2, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // A flash at the origin that fades fastest of all.
-      if (t < 0.5) {
-        const flash = (1 - t / 0.5) ** 2;
-        ctx.fillStyle = rgba(this.palette.spark, flash * 0.9);
-        ctx.beginPath();
-        ctx.arc(x, y, 4 * scale * (1 + flash), 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      this.stats.drawCalls += 3;
+      const galaxy = opts.galaxies.find((candidate) => candidate.id === id);
+      if (galaxy) this.drawGalaxyFormation(ctx, galaxy, t, scale, opts);
     }
 
     ctx.restore();
+  }
+
+  /**
+   * A world condensing out of a disc of dust.
+   *
+   * This is how planets actually form, and following the real sequence is what
+   * makes the animation read as an *event* rather than as a UI flourish. Three
+   * beats, in order, overlapping at the edges so none of them starts from
+   * nothing:
+   *
+   *  1. **Infall** (0 – 0.55). A protoplanetary disc, seen at the same
+   *     inclination as the ring systems, spiralling inward. The particles are
+   *     drawn on an Archimedean spiral whose radius collapses with the beat, so
+   *     they visibly *fall* rather than merely shrinking.
+   *  2. **Ignition** (0.4 – 0.7). A flash at the centre as the mass accretes.
+   *     Overlaps the infall, so the flash is what the falling dust arrives at.
+   *  3. **Shockwave** (0.45 – 1). One ring outward, thin and fading. The only
+   *     part of the old animation kept, because a single expanding ring is a
+   *     perfectly good way to say "something happened here" — it was just never
+   *     enough on its own.
+   *
+   * Drawn in world space, unlike the body itself: the disc is a thing of a
+   * certain size in space, and it should recede as you pull away.
+   */
+  private drawAccretion(
+    ctx: CanvasRenderingContext2D,
+    node: GraphNode,
+    t: number,
+    scale: number,
+    viewport: Viewport,
+    opts: RenderOptions,
+  ): void {
+    const x = node.x + node.width / 2;
+    const y = node.y + node.height / 2;
+    const spec = specOf(node.kind);
+    const colour = spec.palette[3] ?? node.color;
+
+    // The disc starts a few body-radii out. Sized in world units from the same
+    // constant the body pass uses, so the dust arrives exactly at the surface.
+    const bodyRadius = (BODY_WORLD_RADIUS * spec.scale * node.swell) / 1;
+    const reach = bodyRadius * 7;
+
+    // --- infall ------------------------------------------------------
+    const infall = smoothstep(0, 0.55, t);
+    if (infall < 1) {
+      const remaining = 1 - infall;
+      const random = mulberry32(node.seed);
+
+      ctx.save();
+      ctx.translate(x, y);
+      // Same inclination as a ring system, so a world that will have rings
+      // forms in the plane they will occupy.
+      ctx.scale(1, RING_TILT + 0.24);
+
+      const PARTICLES = 46;
+      for (let i = 0; i < PARTICLES; i++) {
+        const phase = random();
+        const lag = random() * 0.35;
+        // Each particle falls on its own schedule, so the disc thins from the
+        // inside out instead of collapsing as one solid hoop.
+        const fall = Math.max(0, Math.min(1, (infall - lag) / (1 - lag)));
+        const distance = reach * (1 - fall) + bodyRadius * fall;
+
+        // Angular speed rises as it falls — conservation of angular momentum,
+        // and the reason the inner disc visibly races the outer one.
+        const angle =
+          phase * Math.PI * 2 + opts.time * (1.1 + (1 - distance / reach) * 4.5) + i * 0.13;
+
+        const px = Math.cos(angle) * distance;
+        const py = Math.sin(angle) * distance;
+        const size = Math.max(0.6, bodyRadius * 0.075 * (0.5 + phase));
+
+        ctx.fillStyle = rgba(colour, remaining * (0.35 + phase * 0.5));
+        ctx.beginPath();
+        ctx.arc(px, py, size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+      this.stats.drawCalls += 2;
+    }
+
+    // --- ignition ----------------------------------------------------
+    const ignition = smoothstep(0.4, 0.62, t) * (1 - smoothstep(0.62, 0.82, t));
+    if (ignition > 0.01) {
+      const flare = this.glow.get('#FFF3DC', bodyRadius * 4 * viewport.zoom * this.dpr, 1.6);
+      const drawn = flare.radius / this.dpr / viewport.zoom;
+      ctx.globalAlpha = ignition;
+      ctx.drawImage(
+        flare.canvas as CanvasImageSource,
+        x - drawn,
+        y - drawn,
+        drawn * 2,
+        drawn * 2,
+      );
+      ctx.globalAlpha = 1;
+      this.stats.drawCalls++;
+    }
+
+    // --- shockwave ---------------------------------------------------
+    const wave = smoothstep(0.45, 1, t);
+    if (wave > 0 && wave < 1) {
+      const eased = 1 - (1 - wave) ** 3;
+      ctx.strokeStyle = rgba(colour, (1 - wave) ** 1.7 * 0.7);
+      ctx.lineWidth = Math.max(0.5, (2.4 - wave * 2) * scale);
+      ctx.beginPath();
+      ctx.arc(x, y, reach * 1.5 * eased, 0, Math.PI * 2);
+      ctx.stroke();
+      this.stats.drawCalls++;
+    }
+  }
+
+  /**
+   * A galaxy assembling itself.
+   *
+   * The inverse of the planet: a world condenses *inward*, a galaxy unwinds
+   * *outward*. Making the two animations move in opposite directions is what
+   * lets you tell which one happened without reading anything — the gesture
+   * carries the meaning.
+   *
+   *  1. **Collapse** (0 – 0.45). A halo contracts to the centre. Galaxies form
+   *     top-down, from a cloud that falls in, so this beat is the cloud.
+   *  2. **Ignition** (0.35 – 0.6). The core lights.
+   *  3. **Unwinding** (0.4 – 1). Two arms sweep out of the core to the rim,
+   *     trailing behind their own rotation, which is what gives a spiral its
+   *     handedness.
+   */
+  private drawGalaxyFormation(
+    ctx: CanvasRenderingContext2D,
+    galaxy: Galaxy,
+    t: number,
+    scale: number,
+    opts: RenderOptions,
+  ): void {
+    const { x, y, radius } = galaxy;
+
+    // --- collapsing halo ---------------------------------------------
+    const collapse = smoothstep(0, 0.45, t);
+    if (collapse < 1) {
+      ctx.strokeStyle = rgba(galaxy.color, (1 - collapse) ** 1.4 * 0.5);
+      ctx.lineWidth = Math.max(0.6, (1 + (1 - collapse) * 3) * scale);
+      ctx.beginPath();
+      ctx.ellipse(
+        x,
+        y,
+        radius * (1.9 - collapse * 0.95),
+        radius * (1.9 - collapse * 0.95) * 0.82,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      ctx.stroke();
+      this.stats.drawCalls++;
+    }
+
+    // --- core ignition -----------------------------------------------
+    const ignition = smoothstep(0.35, 0.55, t) * (1 - smoothstep(0.6, 0.9, t));
+    if (ignition > 0.01) {
+      const flare = ctx.createRadialGradient(x, y, 0, x, y, radius * 0.5);
+      flare.addColorStop(0, rgba('#FFFFFF', ignition * 0.95));
+      flare.addColorStop(0.3, rgba(galaxy.color, ignition * 0.5));
+      flare.addColorStop(1, rgba(galaxy.color, 0));
+      ctx.fillStyle = flare;
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      this.stats.drawCalls++;
+    }
+
+    // --- arms unwinding ----------------------------------------------
+    const unwind = smoothstep(0.4, 1, t);
+    if (unwind > 0) {
+      const alpha = Math.sin(Math.PI * Math.min(1, unwind * 1.1)) * 0.85;
+      ctx.lineWidth = Math.max(0.7, 2.2 * scale);
+
+      for (let arm = 0; arm < 2; arm++) {
+        ctx.strokeStyle = rgba(galaxy.color, alpha);
+        ctx.beginPath();
+
+        const STEPS = 44;
+        for (let i = 0; i <= STEPS; i++) {
+          const along = (i / STEPS) * unwind;
+          // The arm trails: the further out, the further behind it lags. That
+          // lag *is* the spiral — an arm drawn as a straight radial spoke that
+          // simply grows reads as a searchlight.
+          const angle = arm * Math.PI + galaxy.rotation + along * Math.PI * 1.9;
+          const distance = Math.sqrt(along) * radius * 0.94;
+          const px = x + Math.cos(angle) * distance;
+          const py = y + Math.sin(angle) * distance * 0.82;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+
+        ctx.stroke();
+        this.stats.drawCalls++;
+      }
+    }
+
+    void opts;
   }
 
   /* ---------------------------------------------------------------- */
@@ -2812,6 +4000,7 @@ export class NeuralRenderer {
   dispose(): void {
     this.glow.clear();
     this.stars.clear();
+    this.bodies.dispose();
     this.galaxyCache.clear();
     this.nebulaSprites = [];
     this.skyTiles = [];

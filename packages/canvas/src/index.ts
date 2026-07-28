@@ -18,6 +18,17 @@ export {
 } from './layout';
 export { GlowCache, parseColor, rgba } from './glow';
 export {
+  BodyCache,
+  BODY_TEXTURE_SIZE,
+  drawCometTail,
+  drawIrregular,
+  drawRings,
+  drawSlices,
+  limb,
+  shade,
+} from './bodies';
+export { paintBodyPreview, paintGalaxyPreview } from './preview';
+export {
   NeuralRenderer,
   DEFAULT_RENDER_OPTIONS,
   type RenderOptions,

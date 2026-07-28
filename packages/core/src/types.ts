@@ -7,6 +7,7 @@
  */
 import type { z } from 'zod';
 
+import type { CelestialBody } from './bodies';
 import type {
   boardSchema,
   createEdgeSchema,
@@ -104,6 +105,25 @@ export interface GraphNode {
    * time — the canvas never needs the whole body.
    */
   body: string;
+  /**
+   * Which celestial body this note is drawn as.
+   *
+   * Resolved once when the graph is built — from the stored style if the user
+   * chose one, otherwise hashed from the id. The renderer must never call
+   * `bodyOf` itself: that would be a hash per node per frame to re-derive a
+   * value that only changes when the note does.
+   */
+  kind: CelestialBody;
+  /**
+   * The seed that decides what this body's surface looks like.
+   *
+   * Carried on the node so the sprite cache can key on it without touching the
+   * id string. Two notes with the same `kind` and different `seed` are two
+   * different worlds, which is what stops a board of twenty gas giants from
+   * looking like twenty copies of one gas giant.
+   */
+  seed: number;
+  /** Legacy box shape. Nothing reads it; kept so old boards still project. */
   shape: string;
   intensity: number;
   hidden: boolean;

@@ -10,7 +10,7 @@ import type { Messages } from './en';
 const es: Messages = {
   common: {
     appName: 'Voynote',
-    tagline: 'Un lienzo neuronal para tus notas.',
+    tagline: 'Un universo para tus notas.',
     save: 'Guardar',
     saving: 'Guardando…',
     saved: 'Guardado',
@@ -82,9 +82,9 @@ const es: Messages = {
 
   landing: {
     heroBadge: 'Beta abierta',
-    heroTitle: 'Tus notas, conectadas como una mente.',
+    heroTitle: 'Todo lo que sabes, como un cielo nocturno.',
     heroSubtitle:
-      'Voynote convierte cada nota en una neurona y cada idea en una conexión. Aléjate para ver la forma de tu pensamiento. Acércate para escribir.',
+      'Voynote convierte cada nota en un mundo y cada carpeta en una galaxia. Aléjate para ver la forma de todo lo que sabes. Acércate para escribir.',
     heroCta: 'Empieza a pensar',
     heroCtaSecondary: 'Verlo en movimiento',
     heroNote: 'Empezar es gratis. Sin tarjeta. Tus datos siguen siendo tuyos.',
@@ -102,9 +102,9 @@ const es: Messages = {
     featureCanvasBody:
       'Suelta una nota donde quieras. Traza flechas entre ellas. Agrúpalas en marcos. El tablero nunca se queda sin sitio ni se atasca, por grande que se vuelva tu pensamiento.',
 
-    featureGraphTitle: 'La vista neuronal',
+    featureGraphTitle: 'La vista de galaxias',
     featureGraphBody:
-      'Cada conexión que dibujas se convierte en una sinapsis. Aléjate y tus notas se muestran como una constelación viva: los nodos centrales brillan más, los huérfanos quedan solos, los grupos se encuentran.',
+      'Cada conexión que dibujas es una línea de luz entre dos mundos. Aléjate y tus notas se resuelven en galaxias: las regiones densas arden con más fuerza, las ideas solitarias flotan en el borde, las afines caen en la misma órbita.',
 
     featureLinkTitle: 'Conecta cualquier cosa con cualquier cosa',
     featureLinkBody:
@@ -296,14 +296,14 @@ const es: Messages = {
     exitPresent: 'Salir de la presentación',
     selection_one: '{count} seleccionada',
     selection_other: '{count} seleccionadas',
-    emptyTitle: 'Una mente en blanco',
-    emptyBody: 'Haz doble clic donde quieras para crear tu primera neurona.',
+    emptyTitle: 'Espacio vacío',
+    emptyBody: 'Haz doble clic donde quieras para hacer nacer tu primer mundo.',
     emptyShortcut: 'o pulsa {key}',
     dropHint: 'Suelta archivos aquí para añadirlos como notas',
     connecting: 'Suelta sobre otra nota para conectarlas',
     performanceNotice: 'Tablero grande: simplificamos el dibujo mientras te mueves.',
     statsDrawn: '{visible} de {total} dibujados',
-    statsNeurons: 'neuronas',
+    statsNeurons: 'mundos',
     galaxyView: 'Vista de galaxias',
     newGalaxy: 'Nueva galaxia',
     galaxies: 'Galaxias',
@@ -336,6 +336,37 @@ const es: Messages = {
     restore: 'Restaurar',
     zoomTo: 'Acercar',
     emptyTrash: 'Vaciar',
+
+    // --- celestial bodies and regions --------------------------------
+    // The vocabulary the product actually uses now. A note is a body, a
+    // folder is a galaxy, and both are chosen rather than assigned.
+    universeView: 'Vista del universo',
+    resizePanel: 'Redimensionar el panel',
+    chooseBody: 'Elige un cuerpo',
+    chooseGalaxy: 'Da forma a una galaxia',
+    random: 'Sorpréndeme',
+    galaxyName: 'Nombre',
+    shape: 'Forma',
+    body: 'Cuerpo',
+    sizeRelative: 'Tamaño respecto a un mundo estándar: {percent} %',
+    familyWorld: 'Mundos',
+    familyStar: 'Estrellas',
+    familyFragment: 'Fragmentos',
+    bodyTerran: 'Mundo oceánico',
+    bodyGasGiant: 'Gigante gaseoso',
+    bodyRinged: 'Gigante anillado',
+    bodyIceGiant: 'Gigante helado',
+    bodyLava: 'Mundo fundido',
+    bodyDesert: 'Mundo desértico',
+    bodyBarren: 'Luna sin aire',
+    bodyStar: 'Estrella',
+    bodyComet: 'Cometa',
+    bodyMeteor: 'Meteoro',
+    bodyAsteroid: 'Asteroide',
+    shapeSpiral: 'Espiral',
+    shapeElliptical: 'Elíptica',
+    shapeCluster: 'Cúmulo',
+    shapeNebula: 'Nebulosa',
   },
 
   search: {
@@ -449,7 +480,7 @@ const es: Messages = {
     themeDark: 'Oscuro',
     themeLight: 'Claro',
     themeOledHint:
-      'Negro puro: ahorra batería en pantallas OLED y hace que las neuronas brillen.',
+      'Negro puro: ahorra batería en pantallas OLED y deja que los mundos ardan sobre él.',
     reduceMotion: 'Reducir el movimiento',
     reduceMotionHint: 'Desactiva el fondo en movimiento y las animaciones de las conexiones.',
     language: 'Idioma',
@@ -552,8 +583,8 @@ const es: Messages = {
   },
 
   onboarding: {
-    step1Title: 'Las notas son neuronas',
-    step1Body: 'Haz doble clic en el lienzo para crear una. Arrástrala donde quieras.',
+    step1Title: 'Las notas son mundos',
+    step1Body: 'Haz doble clic en el lienzo y elige qué será. Arrástrala donde quieras.',
     step2Title: 'Lo importante son las conexiones',
     step2Body: 'Tira desde el borde de una nota hasta otra. Ponle nombre si la relación importa.',
     step3Title: 'Aléjate para ver la forma',

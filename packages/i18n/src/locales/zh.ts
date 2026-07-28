@@ -12,7 +12,7 @@ import type { Messages } from './en';
 const zh: Messages = {
   common: {
     appName: 'Voynote',
-    tagline: '为你的笔记而生的神经画布。',
+    tagline: '为你的笔记而生的宇宙。',
     save: '保存',
     saving: '正在保存…',
     saved: '已保存',
@@ -84,9 +84,9 @@ const zh: Messages = {
 
   landing: {
     heroBadge: '公开测试中',
-    heroTitle: '让笔记像大脑一样连起来。',
+    heroTitle: '你所知的一切，化作一片星空。',
     heroSubtitle:
-      'Voynote 把每条笔记变成一个神经元，把每个想法变成一条连接。缩小，看清自己思考的形状；放大，安心写下去。',
+      'Voynote 把每条笔记变成一颗天体，把每个文件夹变成一个星系。拉远，看清你所知的一切的形状；靠近，安心写下去。',
     heroCta: '开始思考',
     heroCtaSecondary: '看它动起来',
     heroNote: '免费开始，无需信用卡。你的数据始终属于你。',
@@ -103,9 +103,9 @@ const zh: Messages = {
     featureCanvasBody:
       '把笔记放到任何位置，在它们之间拉出箭头，用框把它们归拢起来。无论你的思考变得多大，画板永远不会放不下，也永远不会卡顿。',
 
-    featureGraphTitle: '神经视图',
+    featureGraphTitle: '星系视图',
     featureGraphBody:
-      '你画下的每条连接都会成为一个突触。缩小之后，笔记会呈现为一片活着的星系：枢纽更亮，孤立的笔记独自伫立，聚簇彼此靠拢。',
+      '你画下的每条连接，都是两颗天体之间的一道光。拉远之后，笔记会散作一个个星系：密集的区域燃得更亮，孤立的想法在边缘漂流，相近的则落入同一条轨道。',
 
     featureLinkTitle: '万物皆可相连',
     featureLinkBody:
@@ -296,14 +296,14 @@ const zh: Messages = {
     exitPresent: '退出演示',
     selection_one: '已选择 {count} 项',
     selection_other: '已选择 {count} 项',
-    emptyTitle: '一片空白的思绪',
-    emptyBody: '在任意位置双击，创建你的第一个神经元。',
+    emptyTitle: '空无一物的宇宙',
+    emptyBody: '在任意位置双击，让你的第一颗天体诞生。',
     emptyShortcut: '或按 {key}',
     dropHint: '把文件拖到这里，作为笔记添加',
     connecting: '松开鼠标落在另一条笔记上即可连接',
     performanceNotice: '画板较大——移动期间会简化绘制。',
     statsDrawn: '已绘制 {visible} / {total}',
-    statsNeurons: '神经元',
+    statsNeurons: '天体',
     galaxyView: '星系视图',
     newGalaxy: '新建星系',
     galaxies: '星系',
@@ -336,6 +336,37 @@ const zh: Messages = {
     restore: '恢复',
     zoomTo: '缩放至',
     emptyTrash: '清空',
+
+    // --- celestial bodies and regions --------------------------------
+    // The vocabulary the product actually uses now. A note is a body, a
+    // folder is a galaxy, and both are chosen rather than assigned.
+    universeView: '宇宙视图',
+    resizePanel: '调整面板宽度',
+    chooseBody: '选择天体',
+    chooseGalaxy: '塑造一个星系',
+    random: '随机',
+    galaxyName: '名称',
+    shape: '形状',
+    body: '天体',
+    sizeRelative: '相对于标准行星的大小：{percent}%',
+    familyWorld: '行星',
+    familyStar: '恒星',
+    familyFragment: '碎片',
+    bodyTerran: '海洋行星',
+    bodyGasGiant: '气态巨行星',
+    bodyRinged: '环状巨行星',
+    bodyIceGiant: '冰巨星',
+    bodyLava: '熔岩行星',
+    bodyDesert: '沙漠行星',
+    bodyBarren: '无气卫星',
+    bodyStar: '恒星',
+    bodyComet: '彗星',
+    bodyMeteor: '流星',
+    bodyAsteroid: '小行星',
+    shapeSpiral: '旋涡',
+    shapeElliptical: '椭圆',
+    shapeCluster: '星团',
+    shapeNebula: '星云',
   },
 
   search: {
@@ -445,7 +476,7 @@ const zh: Messages = {
     themeOled: 'OLED 纯黑',
     themeDark: '深色',
     themeLight: '浅色',
-    themeOledHint: '真正的纯黑——在 OLED 屏幕上更省电，也让神经元发光更明显。',
+    themeOledHint: '真正的纯黑——在 OLED 屏幕上更省电，也让天体的光更加分明。',
     reduceMotion: '减弱动态效果',
     reduceMotionHint: '关闭缓慢漂移的背景与连接动画。',
     language: '语言',
@@ -545,8 +576,8 @@ const zh: Messages = {
   },
 
   onboarding: {
-    step1Title: '笔记就是神经元',
-    step1Body: '在画布上双击即可创建一个，然后随意拖到任何位置。',
+    step1Title: '笔记就是天体',
+    step1Body: '在画布上双击，选择它会是什么，然后随意拖到任何位置。',
     step2Title: '连接才是重点',
     step2Body: '从一条笔记的边缘拉到另一条上。如果这段关系重要，就给它起个名字。',
     step3Title: '缩小，看清整体形状',
